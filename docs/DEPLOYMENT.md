@@ -1,0 +1,209 @@
+# Production deployment
+
+This repository uses Cloudflare Pages for the React/Vite frontend, a Render
+Node.js Web Service for Express and Socket.IO, Supabase for anonymous identity
+and PostgreSQL, and GitHub for source control and CI. This guide prepares the
+deployment; it does not deploy or migrate anything.
+
+## Architecture and state
+
+```text
+Browser -- HTTPS/static assets --> Cloudflare Pages
+Browser -- HTTPS + Socket.IO (WSS) --> Render Web Service
+Render -- Supabase Auth/PostgreSQL RPC --> Supabase
+GitHub main --> production builds; other branches --> previews/CI
+```
+
+The browser has only the Supabase project URL and publishable key. Socket.IO
+validates Supabase access tokens on the server. `SUPABASE_SECRET_KEY` stays in
+Render and is never prefixed with `VITE_`. PostgreSQL stores room metadata and
+membership leases. Active room connections, media selection, subtitle
+readiness, and playback state live in the single Node process. A process restart
+or free-service sleep clears active media/playback state; reconnecting clients
+must restore their room session and reselect local media/subtitles as needed.
+There is no persistent local-file dependency, media upload, Redis adapter, or
+distributed playback state.
+
+## Runtime and workspace commands
+
+The repository pins Node.js `22.23.4` in `.node-version`, declares a compatible
+Node/npm range in the root `package.json`, and uses one root
+`package-lock.json`. Use Node 22.23.4 and npm 10 or 11 for local development,
+CI, Pages builds, and Render.
+
+| Purpose                   | Command                                        |
+| ------------------------- | ---------------------------------------------- |
+| Install all workspaces    | `npm ci`                                       |
+| Frontend production build | `npm run build:web`                            |
+| Backend production build  | `npm run build:server`                         |
+| All production builds     | `npm run build`                                |
+| Type checks               | `npm run typecheck`                            |
+| Lint                      | `npm run lint`                                 |
+| Tests                     | `npm run test`                                 |
+| Render start command      | `npm run start --workspace @afterhours/server` |
+
+Each app build builds `@afterhours/contracts` first. The backend's production
+start runs compiled JavaScript from `apps/server/dist`; it does not require
+`tsx`, an `.env` file, or any other development-only runtime tool. Development
+commands can still read workspace `.env` files.
+
+## Cloudflare Pages
+
+Create a Git-connected **Pages** project (not a Worker) with these settings:
+
+| Setting                   | Value                       |
+| ------------------------- | --------------------------- |
+| Repository root directory | `.` (repository root)       |
+| Production branch         | `main`                      |
+| Build command             | `npm run build:web`         |
+| Build output directory    | `apps/web/dist`             |
+| Root dependency lockfile  | `package-lock.json`         |
+| Node build version        | `22.23.4` (`.node-version`) |
+
+Pages installs the root npm workspace before running the build. The Vite
+configuration explicitly writes to `apps/web/dist`. `apps/web/public/_redirects`
+routes deep links such as `/room/<uuid>` to the SPA entry point. Configure other
+branches as preview deployments in Pages' Git integration; do not designate
+feature branches as production.
+
+Add these build variables in **both Production and Preview** environments:
+
+| Variable                        | Value                                                           |
+| ------------------------------- | --------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`             | Supabase project URL (`https://…supabase.co`)                   |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable/anon browser key                           |
+| `VITE_SOCKET_URL`               | Render service HTTPS URL, e.g. `https://<service>.onrender.com` |
+
+The `VITE_` variables are included in the public JavaScript bundle. Only put the
+Supabase publishable key there. Never set service-role, secret, database
+password, or other server credentials in Cloudflare Pages. Production builds
+fail if the required values are missing, if the Supabase/socket URL is not
+HTTPS, or if a secret-like `VITE_` variable name is detected. Preview builds
+must target a backend whose `WEB_ORIGIN` explicitly allows that preview origin.
+
+## Render Web Service
+
+The root `render.yaml` defines one free Node web service on `main`. Create it as
+a Blueprint from the repository and review the displayed service/environment
+settings before confirming. Its configuration is:
+
+| Setting        | Value                                          |
+| -------------- | ---------------------------------------------- |
+| Root directory | `.`                                            |
+| Runtime        | Node.js (`22.23.4` via `.node-version`)        |
+| Plan           | Free, as requested                             |
+| Build command  | `npm ci && npm run build:server`               |
+| Start command  | `npm run start --workspace @afterhours/server` |
+| Health check   | `/health`                                      |
+| Branch         | `main`                                         |
+
+Render sets `PORT`; the server validates it and binds to `0.0.0.0`. Render
+terminates TLS and accepts secure WebSocket traffic at the service's HTTPS
+origin. Node handles graceful `SIGTERM`/`SIGINT` shutdown and closes Socket.IO
+and HTTP connections, with a bounded timeout.
+
+Set these variables in the Render service dashboard when creating the Blueprint
+(the YAML intentionally uses `sync: false` for values that are not source):
+
+| Variable              | Value                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`            | `production` (set by `render.yaml`)                                                                           |
+| `SUPABASE_URL`        | Supabase project URL                                                                                          |
+| `SUPABASE_SECRET_KEY` | Supabase server-side secret/service-role key                                                                  |
+| `WEB_ORIGIN`          | Exact production Pages origin, e.g. `https://<project>.pages.dev`; comma-separate additional approved origins |
+
+`WEB_ORIGIN` accepts HTTPS origins only in production, with no path. Add a
+preview origin only when that preview needs to use this server. Socket.IO CORS
+uses this exact allowlist; authentication independently verifies each access
+token. The HTTP health response exposes only a generic status and service name.
+
+**Free-tier limitation:** Render documents free instances as unsuitable for
+production use and they may spin down when idle. This also means downtime and
+in-memory room playback resets. Keep the requested free plan for a trial only;
+before a real production launch, select an always-on plan and verify capacity
+and recovery expectations.
+
+## Supabase setup and migrations
+
+1. Configure the production Supabase project and enable Anonymous Sign-ins.
+2. Set the project URL and publishable key in Cloudflare; set the project URL
+   and server-only secret key in Render.
+3. Ensure the production database has the versioned SQL under
+   `supabase/migrations/` and that Row Level Security and RPC permissions match
+   the migration.
+4. Before applying a migration, authenticate/link the Supabase CLI to the
+   intended production project and inspect remote history:
+
+   ```sh
+   npx supabase login
+   npx supabase link --project-ref <production-project-ref>
+   npx supabase migration list --remote
+   ```
+
+5. Compare the remote list with every file in `supabase/migrations/`. Only
+   after review, apply pending versioned migrations with:
+
+   ```sh
+   npx supabase db push --remote
+   ```
+
+`db push` applies migrations absent from Supabase's migration history; it does
+not blindly replay files already recorded as applied. The room-management SQL
+was previously applied manually through the dashboard, so verify the remote
+migration history before pushing. If the schema exists but its version is
+missing from history, do not rerun the SQL or blindly use `migration repair`:
+inspect the remote schema and history, then reconcile the history with a reviewed
+recovery plan. Going forward, make schema changes only in new timestamped
+migration files and apply each once through the CLI. Supabase documentation
+explains remote migration history and pending-migration behavior in its
+[database migration guide](https://supabase.com/docs/guides/deployment/database-migrations).
+
+## GitHub and deployment workflow
+
+- Keep `main` as the production branch.
+- Open feature branches and pull requests for changes. GitHub Actions runs
+  install, lint, type checking, tests, and builds on pushes and pull requests.
+- Connect Cloudflare Pages to the same repository: `main` is production and
+  non-production branches are previews.
+- Connect Render via the root Blueprint. The Blueprint targets `main` and
+  deploys only the backend service.
+- Review CI and provider build logs before promoting or merging. Database
+  migrations require a separate reviewed operation; they are not run by Render
+  startup or the frontend build.
+- This repository has no automatic production migration step and no client
+  upload/storage path.
+
+## Rollback
+
+For an application regression, use the provider dashboard to redeploy the last
+known-good Cloudflare Pages deployment and Render deploy. Keep frontend and
+backend event contracts compatible during a rollback. A database migration is
+not automatically rolled back with application code: inspect the change and
+prepare a new forward migration if schema correction is needed. Avoid destructive
+manual SQL and do not assume restoring the previous server binary reverses a
+migration.
+
+## Troubleshooting
+
+- **Pages build cannot import contracts:** confirm the repository root is `.`;
+  run `npm ci` and `npm run build:web` from the root. The web build compiles the
+  contracts workspace first.
+- **Pages says an env var is missing:** set the three `VITE_` variables for the
+  correct Production or Preview environment, then trigger a new build.
+- **Room socket fails while page loads:** confirm `VITE_SOCKET_URL` is the
+  Render HTTPS URL and that the request uses WSS; check the browser Network
+  panel and Render logs.
+- **CORS rejection:** add the exact browser origin to `WEB_ORIGIN` in Render.
+  Include scheme and hostname, omit path/trailing route, and redeploy the
+  backend.
+- **Render exits during startup:** check required `SUPABASE_URL`,
+  `SUPABASE_SECRET_KEY`, valid `PORT`, and HTTPS-only `WEB_ORIGIN` in production.
+  Values are intentionally not printed in startup errors.
+- **Health check fails:** request `https://<service>.onrender.com/health` and
+  confirm it returns HTTP 200; inspect the Render service log for startup errors.
+- **Migration history differs:** run `npx supabase migration list --remote`,
+  compare the SQL schema and history, and reconcile intentionally before any
+  `db push`.
+- **Active viewing state disappears:** the current playback/subtitle state is
+  process memory. A restart, free-tier sleep, or deployment clears it; persistent
+  playback recovery is outside the current implementation.

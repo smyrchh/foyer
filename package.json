@@ -3,16 +3,28 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["apps/web", "apps/server", "packages/contracts"],
+  "engines": {
+    "node": ">=22.23.4 <23",
+    "npm": ">=10 <12"
+  },
+  "workspaces": [
+    "apps/web",
+    "apps/server",
+    "packages/contracts"
+  ],
   "scripts": {
-    "dev": "concurrently -k -n web,server -c cyan,magenta \"npm:dev:web\" \"npm:dev:server\"",
+    "dev": "npm run build --workspace @afterhours/contracts && concurrently -k -n web,server -c cyan,magenta \"npm:dev:web:raw\" \"npm:dev:server:raw\"",
     "dev:web": "npm run dev --workspace @afterhours/web",
     "dev:server": "npm run dev --workspace @afterhours/server",
-    "build": "npm run build --workspace @afterhours/contracts && npm run build --workspace @afterhours/web && npm run build --workspace @afterhours/server",
+    "build:web": "npm run build --workspace @afterhours/web",
+    "build:server": "npm run build --workspace @afterhours/server",
+    "build": "npm run build --workspace @afterhours/contracts && npm run build:web && npm run build:server",
     "typecheck": "npm run build --workspace @afterhours/contracts && npm run typecheck --workspace @afterhours/web && npm run typecheck --workspace @afterhours/server",
     "lint": "eslint .",
-    "test": "npm run test --workspaces --if-present",
-    "format": "prettier --write ."
+    "test": "npm run build --workspace @afterhours/contracts && npm run test --workspaces --if-present",
+    "format": "prettier --write .",
+    "dev:web:raw": "npm run dev:raw --workspace @afterhours/web",
+    "dev:server:raw": "npm run dev:raw --workspace @afterhours/server"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

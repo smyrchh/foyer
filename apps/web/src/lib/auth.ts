@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 export async function getOrCreateSession(): Promise<Session> {
   if (!supabase)
     throw new Error(
-      'Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      'Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
     )
   const { data, error } = await supabase.auth.getSession()
   if (error) throw error

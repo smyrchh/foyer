@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: afterhours-server
+    runtime: node
+    plan: free
+    branch: main
+    rootDir: .
+    buildCommand: npm ci && npm run build:server
+    startCommand: npm run start --workspace @afterhours/server
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.4
+      - key: NODE_ENV
+        value: production
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

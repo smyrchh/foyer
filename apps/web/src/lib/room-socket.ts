@@ -6,7 +6,11 @@ import type {
 
 export type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 export function connectRoomSocket(token: string): RoomSocket {
-  return io(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3001', {
+  const socketUrl =
+    import.meta.env.VITE_SOCKET_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env.DEV ? 'http://localhost:3001' : undefined)
+  return io(socketUrl, {
     auth: { token },
     autoConnect: false,
     reconnection: true,
