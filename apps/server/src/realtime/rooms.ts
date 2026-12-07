@@ -1,0 +1,283 @@
+import type {
+  ClientToServerEvents,
+  RoomAck,
+  RoomSnapshot,
+  ServerToClientEvents,
+} from '@afterhours/contracts'
+import {
+  roomCreateSchema,
+  roomJoinSchema,
+  roomLeaveSchema,
+  roomSyncSchema,
+} from '@afterhours/contracts'
+import type { Server, Socket } from 'socket.io'
+import {
+  RoomServiceError,
+  roomManagement,
+} from '../services/room-management.js'
+
+type AuthData = { userId: string; username?: string; activeRoom?: string }
+type RoomSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<never, never>,
+  AuthData
+>
+const socketsByMember = new Map<string, Set<string>>()
+const operationWindow = new Map<string, number[]>()
+function allowOperation(userId: string) {
+  const now = Date.now()
+  const recent = (operationWindow.get(userId) ?? []).filter(
+    (timestamp) => now - timestamp < 60_000,
+  )
+  if (recent.length >= 30) return false
+  recent.push(now)
+  operationWindow.set(userId, recent)
+  return true
+}
+const key = (roomId: string, userId: string) => `${roomId}:${userId}`
+function remember(roomId: string, socket: RoomSocket) {
+  const k = key(roomId, socket.data.userId)
+  const members = socketsByMember.get(k) ?? new Set<string>()
+  members.add(socket.id)
+  socketsByMember.set(k, members)
+  socket.data.activeRoom = roomId
+}
+function forget(roomId: string, socket: RoomSocket) {
+  const k = key(roomId, socket.data.userId)
+  const members = socketsByMember.get(k)
+  members?.delete(socket.id)
+  if (!members?.size) socketsByMember.delete(k)
+  return !members?.size
+}
+function fail(error: unknown): RoomAck {
+  if (error instanceof RoomServiceError) {
+    const allowed = [
+      'ROOM_NOT_FOUND',
+      'ROOM_EXPIRED',
+      'ROOM_CLOSED',
+      'ROOM_FULL',
+      'INVALID_USERNAME',
+      'MEMBERSHIP_NOT_FOUND',
+    ]
+    const code =
+      allowed.find((item) => error.message.includes(item)) ?? error.code
+    const messages: Record<string, string> = {
+      ROOM_NOT_FOUND: 'That room could not be found.',
+      ROOM_EXPIRED: 'That room has expired.',
+      ROOM_CLOSED: 'That room is closed.',
+      ROOM_FULL: 'That room is full.',
+      INVALID_USERNAME: 'Enter a name between 1 and 32 characters.',
+      MEMBERSHIP_NOT_FOUND: 'Your room membership has expired. Please rejoin.',
+    }
+    return {
+      ok: false,
+      error: {
+        code,
+        message: messages[code] ?? 'The room request could not be completed.',
+      },
+    }
+  }
+  return {
+    ok: false,
+    error: {
+      code: 'ROOM_OPERATION_FAILED',
+      message: 'The room request could not be completed.',
+    },
+  }
+}
+function reportFailure(
+  socket: RoomSocket,
+  acknowledge: (result: RoomAck) => void,
+  error: unknown,
+) {
+  const result = fail(error)
+  acknowledge(result)
+  if (!result.ok) socket.emit('room:error', result.error)
+}
+async function publish(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  room: RoomSnapshot,
+  event: 'room:created' | 'room:joined' | 'room:state' | 'room:presence',
+) {
+  io.to(room.roomId).emit(event, room)
+}
+
+export function registerRoomEvents(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+) {
+  io.on('connection', (socket) => {
+    const s = socket as RoomSocket
+    s.on('room:create', async (input, ack) => {
+      if (!allowOperation(s.data.userId))
+        return ack({
+          ok: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many room actions. Wait a moment and try again.',
+          },
+        })
+      const parsed = roomCreateSchema.safeParse(input)
+      if (!parsed.success)
+        return ack(
+          fail(new RoomServiceError('INVALID_USERNAME', 'INVALID_USERNAME')),
+        )
+      try {
+        const room = await roomManagement.create(
+          s.data.userId,
+          parsed.data.username,
+        )
+        await s.join(room.roomId)
+        remember(room.roomId, s)
+        s.data.username = parsed.data.username
+        ack({ ok: true, room })
+        s.emit('room:created', room)
+        await publish(io, room, 'room:presence')
+      } catch (error) {
+        reportFailure(s, ack, error)
+      }
+    })
+    s.on('room:join', async (input, ack) => {
+      if (!allowOperation(s.data.userId))
+        return ack({
+          ok: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many room actions. Wait a moment and try again.',
+          },
+        })
+      const parsed = roomJoinSchema.safeParse(input)
+      if (!parsed.success)
+        return ack(
+          fail(
+            new RoomServiceError(
+              parsed.error.issues.some((i) => i.path[0] === 'roomId')
+                ? 'ROOM_NOT_FOUND'
+                : 'INVALID_USERNAME',
+              parsed.error.issues.some((i) => i.path[0] === 'roomId')
+                ? 'ROOM_NOT_FOUND'
+                : 'INVALID_USERNAME',
+            ),
+          ),
+        )
+      try {
+        const room = await roomManagement.join(
+          s.data.userId,
+          parsed.data.username,
+          parsed.data.roomId,
+        )
+        if (s.data.activeRoom && s.data.activeRoom !== room.roomId) {
+          const previous = s.data.activeRoom
+          await s.leave(previous)
+          if (forget(previous, s)) {
+            const oldRoom = await roomManagement.leave(s.data.userId, previous)
+            if (oldRoom) await publish(io, oldRoom, 'room:presence')
+          }
+        }
+        await s.join(room.roomId)
+        remember(room.roomId, s)
+        s.data.username = parsed.data.username
+        ack({ ok: true, room })
+        s.emit('room:joined', room)
+        await publish(io, room, 'room:presence')
+      } catch (error) {
+        reportFailure(s, ack, error)
+      }
+    })
+    s.on('room:sync', async (input, ack) => {
+      if (!allowOperation(s.data.userId))
+        return ack({
+          ok: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many room actions. Wait a moment and try again.',
+          },
+        })
+      const parsed = roomSyncSchema.safeParse(input)
+      if (!parsed.success)
+        return ack(
+          fail(new RoomServiceError('ROOM_NOT_FOUND', 'ROOM_NOT_FOUND')),
+        )
+      try {
+        if (!s.rooms.has(parsed.data.roomId))
+          throw new RoomServiceError(
+            'MEMBERSHIP_NOT_FOUND',
+            'MEMBERSHIP_NOT_FOUND',
+          )
+        const room = await roomManagement.renew(
+          s.data.userId,
+          parsed.data.roomId,
+        )
+        ack({ ok: true, room })
+        s.emit('room:state', room)
+      } catch (error) {
+        reportFailure(s, ack, error)
+      }
+    })
+    s.on('room:leave', async (input, ack) => {
+      if (!allowOperation(s.data.userId))
+        return ack({
+          ok: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many room actions. Wait a moment and try again.',
+          },
+        })
+      const parsed = roomLeaveSchema.safeParse(input)
+      if (!parsed.success)
+        return ack(
+          fail(new RoomServiceError('ROOM_NOT_FOUND', 'ROOM_NOT_FOUND')),
+        )
+      try {
+        if (!s.rooms.has(parsed.data.roomId))
+          throw new RoomServiceError(
+            'MEMBERSHIP_NOT_FOUND',
+            'MEMBERSHIP_NOT_FOUND',
+          )
+        await s.leave(parsed.data.roomId)
+        const lastSocket = forget(parsed.data.roomId, s)
+        const room = lastSocket
+          ? await roomManagement.leave(s.data.userId, parsed.data.roomId)
+          : await roomManagement.snapshot(parsed.data.roomId)
+        s.data.activeRoom = undefined
+        ack({
+          ok: true,
+          room:
+            room ??
+            ({
+              roomId: parsed.data.roomId,
+              hostUserId: '',
+              participants: [],
+              maxParticipants: 3,
+              status: 'closed',
+            } as RoomSnapshot),
+        })
+        if (room) await publish(io, room, 'room:presence')
+      } catch (error) {
+        reportFailure(s, ack, error)
+      }
+    })
+    const heartbeat = setInterval(async () => {
+      const roomId = s.data.activeRoom
+      if (!roomId) return
+      try {
+        if (!s.rooms.has(roomId)) return
+        const room = await roomManagement.renew(s.data.userId, roomId)
+        await publish(io, room, 'room:state')
+      } catch {
+        /* Lease expiry is the cleanup fallback. */
+      }
+    }, 10000)
+    s.on('disconnect', async () => {
+      clearInterval(heartbeat)
+      const roomId = s.data.activeRoom
+      if (!roomId || !forget(roomId, s)) return
+      try {
+        const room = await roomManagement.disconnect(s.data.userId, roomId)
+        await publish(io, room, 'room:presence')
+      } catch {
+        /* Lease expiry is the cleanup fallback. */
+      }
+    })
+  })
+}

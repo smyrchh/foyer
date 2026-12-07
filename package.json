@@ -1,0 +1,27 @@
+{
+  "name": "afterhours",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/web", "apps/server", "packages/contracts"],
+  "scripts": {
+    "dev": "concurrently -k -n web,server -c cyan,magenta \"npm:dev:web\" \"npm:dev:server\"",
+    "dev:web": "npm run dev --workspace @afterhours/web",
+    "dev:server": "npm run dev --workspace @afterhours/server",
+    "build": "npm run build --workspace @afterhours/contracts && npm run build --workspace @afterhours/web && npm run build --workspace @afterhours/server",
+    "typecheck": "npm run build --workspace @afterhours/contracts && npm run typecheck --workspace @afterhours/web && npm run typecheck --workspace @afterhours/server",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript-eslint": "^8.19.0"
+  }
+}
