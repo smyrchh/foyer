@@ -4,7 +4,7 @@ This document records the approved architecture and distinguishes implemented be
 
 ## Current implementation status (Phase 1)
 
-Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, and local MP4/WebM synchronization are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback uses in-memory server state and has unit plus Socket.IO integration tests; actual cross-browser HTML video decoding/synchronization has not yet been verified in this environment.
+Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM synchronization and local SRT/WebVTT subtitles are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback and subtitle room state use in-memory server state. Automated parser, URL-lifecycle, state-store and Socket.IO tests exist; actual cross-browser video decoding/synchronization and native caption rendering have not yet been verified in this environment.
 
 ## Approved technology
 
@@ -32,20 +32,20 @@ Anonymous authentication, room management, the first Supabase migration, Socket.
 - npm workspaces manage `apps/web`, `apps/server`, and `packages/contracts` as one repository with shared dependency management and local package linking.
 - `packages/contracts` owns shared Zod schemas and TypeScript event types so client and server use the same wire contract.
 - Cloudflare Pages hosts the frontend.
-- A separate WebSocket-capable Node.js hosting provider runs the backend. Provider selection remains open pending deployment evaluation.
+- Render runs the separate WebSocket-capable Node.js backend; the service is configured as a single instance with in-memory live playback state.
 - Supabase provides managed authentication and persistence.
 
 ## System ownership
 
-| Concern | Owner | Responsibility |
-|---|---|---|
-| User identity | Supabase Auth | Issues anonymous identities and signed JWTs. The server derives the user ID from a validated JWT; it does not trust a client-supplied user ID. |
-| Persistent room data | PostgreSQL | Stores room metadata and member leases through privileged RPCs. PostgreSQL remains the designated recovery-snapshot owner, but local playback snapshots are not implemented in this phase. |
-| Live connections and presence | Socket.IO server | Tracks connected sockets and online participants. Presence is live connection state, not durable identity or room metadata. |
-| Host authorization and accepted commands | Node.js server | Verifies permissions and validates commands before changing canonical state. |
-| Canonical live playback state | Node.js process | Holds the authoritative in-memory state while the process is running and assigns revisions/server timestamps to accepted changes. |
-| Chat | Socket.IO server | Initial chat is ephemeral; durable chat history is outside this architecture's initial scope. |
-| Local media | Each participant's device | Files are selected and played locally; media files are not uploaded to the server or Supabase. |
+| Concern                                  | Owner                     | Responsibility                                                                                                                                                                             |
+| ---------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| User identity                            | Supabase Auth             | Issues anonymous identities and signed JWTs. The server derives the user ID from a validated JWT; it does not trust a client-supplied user ID.                                             |
+| Persistent room data                     | PostgreSQL                | Stores room metadata and member leases through privileged RPCs. PostgreSQL remains the designated recovery-snapshot owner, but local playback snapshots are not implemented in this phase. |
+| Live connections and presence            | Socket.IO server          | Tracks connected sockets and online participants. Presence is live connection state, not durable identity or room metadata.                                                                |
+| Host authorization and accepted commands | Node.js server            | Verifies permissions and validates commands before changing canonical state.                                                                                                               |
+| Canonical live playback state            | Node.js process           | Holds the authoritative in-memory state while the process is running and assigns revisions/server timestamps to accepted changes.                                                          |
+| Chat                                     | Socket.IO server          | Initial chat is ephemeral; durable chat history is outside this architecture's initial scope.                                                                                              |
+| Local media                              | Each participant's device | Files are selected and played locally; media files are not uploaded to the server or Supabase.                                                                                             |
 
 ## State model and lifecycle
 
@@ -62,6 +62,7 @@ Current lifecycle behavior:
 - **Participant disconnects:** A 20-second database membership grace applies; the server removes that user's media readiness when their last Socket.IO connection drops. A returning client re-joins and re-reports readiness if its local `File` object still exists.
 - **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. The media/playback state stays in Node memory; an absent host cannot issue commands. A host returning after a full refresh must select its local file again.
 - **Backend restarts:** Room records remain in PostgreSQL, but in-memory media metadata, readiness and playback state are lost. Participants must select media again; no playback snapshot restoration exists yet.
+- **Subtitle lifecycle:** The host-selected subtitle metadata, track revision and per-user subtitle readiness live in Node memory. Replacing media clears the room subtitle. A browser refresh requires local video/subtitle files to be selected again; playback time itself remains governed only by the video element and canonical playback state.
 - **Late participant joins:** After joining, the client requests `playback:sync`; the server returns media metadata/readiness and the canonical playback state. The late participant must choose and match a local copy before playback is applied.
 - **Two simultaneous join attempts:** PostgreSQL `join_room` locks the room and enforces the three-person capacity atomically.
 
@@ -86,27 +87,30 @@ All events use the authenticated Socket.IO connection and validate room/payload 
 
 ### Client to server
 
-| Event | Payload and behavior | Authorization/result |
-|---|---|---|
-| `room:create` | `{ username }` | Creates the room and initial membership; acknowledgement returns the authoritative room snapshot. |
-| `room:join` | `{ roomId, username }` | Atomic capacity/membership check; acknowledgement returns the room snapshot. |
-| `room:leave` | `{ roomId }` | Releases membership; acknowledgement returns the resulting room snapshot. |
-| `room:sync` | `{ roomId }` | Renews membership and returns current room snapshot. |
-| `media:select` | `{ roomId, media: { filename, sizeBytes, mimeType, durationSeconds, fingerprint } }` | Host only. Server generates `mediaId`, resets readiness and playback to paused at zero, then acknowledges the accepted state. |
-| `media:ready` | `{ roomId, mediaId, status }`, status `checking`, `ready`, `mismatch`, or `unsupported` | Any room member can report only their own authenticated user's status. A stale media ID is rejected. |
-| `playback:command` | `{ roomId, mediaId, expectedRevision, action, positionSeconds }`, action `play`, `pause`, or `seek` | Host only, and host readiness is required. Server rejects stale media/revisions, clamps position to duration, increments revision and broadcasts accepted canonical state. |
-| `playback:sync` | `{ roomId, clientSentAt }` | Any room member. Server emits current media/readiness and playback state with a server timestamp for client clock-offset estimation. |
+| Event              | Payload and behavior                                                                                | Authorization/result                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room:create`      | `{ username }`                                                                                      | Creates the room and initial membership; acknowledgement returns the authoritative room snapshot.                                                                           |
+| `room:join`        | `{ roomId, username }`                                                                              | Atomic capacity/membership check; acknowledgement returns the room snapshot.                                                                                                |
+| `room:leave`       | `{ roomId }`                                                                                        | Releases membership; acknowledgement returns the resulting room snapshot.                                                                                                   |
+| `room:sync`        | `{ roomId }`                                                                                        | Renews membership and returns current room snapshot.                                                                                                                        |
+| `media:select`     | `{ roomId, media: { filename, sizeBytes, mimeType, durationSeconds, fingerprint } }`                | Host only. Server generates `mediaId`, resets readiness and playback to paused at zero, then acknowledges the accepted state.                                               |
+| `media:ready`      | `{ roomId, mediaId, status }`, status `checking`, `ready`, `mismatch`, or `unsupported`             | Any room member can report only their own authenticated user's status. A stale media ID is rejected.                                                                        |
+| `playback:command` | `{ roomId, mediaId, expectedRevision, action, positionSeconds }`, action `play`, `pause`, or `seek` | Host only, and host readiness is required. Server rejects stale media/revisions, clamps position to duration, increments revision and broadcasts accepted canonical state.  |
+| `playback:sync`    | `{ roomId, clientSentAt }`                                                                          | Any room member. Server emits current media/readiness and playback state with a server timestamp for client clock-offset estimation.                                        |
+| `subtitle:select`  | `{ roomId, mediaId, subtitle: metadata                                                              | null }`where metadata contains`subtitleId`, `filename`, `format`, `language`, `sizeBytes`, and full-file `fingerprint`.                                                     | Host only. Server validates the strict shared schema, assigns/increments the track revision and clears prior readiness. `null` removes the track. |
+| `subtitle:ready`   | `{ roomId, subtitleId, revision, status }`, status `checking`, `ready`, `mismatch`, or `skipped`    | Any authenticated room member may update only their own readiness. User IDs, subtitle contents, local paths, and host flags are not accepted. Stale revisions are rejected. |
 
 ### Server to client
 
-| Event | Purpose |
-|---|---|
-| `room:created`, `room:joined`, `room:state`, `room:presence` | Authoritative room membership and presence snapshots. |
-| `media:state` | Current selected media plus per-participant readiness. Media content and local paths are never included. |
-| `media:participant-ready` | A participant readiness change, identified by server-derived user ID. |
-| `playback:state` | Accepted canonical state: `{ roomId, mediaId, positionSeconds, isPlaying, revision, updatedAt }`. `updatedAt` is a server epoch timestamp. |
-| `playback:sync-response` | Includes echoed `clientSentAt`, `serverTime`, media state and canonical playback state. |
-| `room:error` | Safe error code/message for an asynchronous room or playback failure. |
+| Event                                                        | Purpose                                                                                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room:created`, `room:joined`, `room:state`, `room:presence` | Authoritative room membership and presence snapshots.                                                                                                          |
+| `media:state`                                                | Current selected media plus per-participant readiness. Media content and local paths are never included.                                                       |
+| `media:participant-ready`                                    | A participant readiness change, identified by server-derived user ID.                                                                                          |
+| `playback:state`                                             | Accepted canonical state: `{ roomId, mediaId, positionSeconds, isPlaying, revision, updatedAt }`. `updatedAt` is a server epoch timestamp.                     |
+| `playback:sync-response`                                     | Includes echoed `clientSentAt`, `serverTime`, media state, canonical playback state, and current subtitle metadata/readiness snapshot for late join/reconnect. |
+| `subtitle:state`                                             | Room-scoped subtitle metadata, server track revision and per-participant readiness. No subtitle text or path is transmitted.                                   |
+| `room:error`                                                 | Safe error code/message for an asynchronous room or playback failure.                                                                                          |
 
 The client ignores non-increasing playback revisions. It estimates server-clock offset from request send/response receive timestamps, projects the expected position from `updatedAt`, tolerates drift up to 0.25 seconds, adjusts playback rate for moderate drift, and seeks when drift is at least 1.25 seconds. Periodic sync runs every five seconds and on visibility restoration/rejoin.
 
@@ -128,7 +132,7 @@ npm workspaces provide one repository-level dependency graph, consistent scripts
 
 ## Open decisions
 
-- Backend hosting provider, deployment region, health-check path, and scaling plan.
+- Render deployment region and long-term plan; initial deployment preparation uses the requested free tier.
 - How media/playback should be recovered or reset after a backend restart; current state is intentionally memory-only.
 - Room cleanup scheduling for records that expire without another room operation.
 - Exact invitation-token model and revocation behavior.

@@ -17,6 +17,12 @@ import {
   PlaybackOperationError,
   PlaybackStateStore,
 } from '../services/playback-state.js'
+import { subtitleStateStore } from '../services/subtitle-state.js'
+import {
+  clearSubtitleRoom,
+  resetSubtitleMedia,
+  resetSubtitleReadiness,
+} from './subtitles.js'
 
 type AuthData = { userId: string; username?: string; activeRoom?: string }
 type PlaybackSocket = Socket<
@@ -41,18 +47,24 @@ function limited(userId: string) {
 }
 
 function publicError(error: unknown) {
-  const code = error instanceof PlaybackOperationError ? error.code : 'PLAYBACK_FAILED'
+  const code =
+    error instanceof PlaybackOperationError ? error.code : 'PLAYBACK_FAILED'
   const messages: Record<string, string> = {
     MEDIA_NOT_SELECTED: 'The host needs to select a video first.',
     HOST_NOT_READY: 'The host video is not ready yet.',
     NOT_HOST: 'Only the host can control room playback.',
     NOT_IN_ROOM: 'Join this room before changing playback.',
-    MEDIA_NOT_CURRENT: 'The selected video has changed. Choose the current video.',
-    STALE_PLAYBACK: 'Room playback changed. Sync the latest state and try again.',
+    MEDIA_NOT_CURRENT:
+      'The selected video has changed. Choose the current video.',
+    STALE_PLAYBACK:
+      'Room playback changed. Sync the latest state and try again.',
     RATE_LIMITED: 'Too many media actions. Wait a moment and try again.',
-    INVALID_MEDIA: 'Choose a supported MP4 or WebM video with readable metadata.',
-    INVALID_COMMAND: 'The playback command is invalid. Sync the room and try again.',
-    INVALID_SYNC: 'Could not synchronize playback. Rejoin the room and try again.',
+    INVALID_MEDIA:
+      'Choose a supported MP4 or WebM video with readable metadata.',
+    INVALID_COMMAND:
+      'The playback command is invalid. Sync the room and try again.',
+    INVALID_SYNC:
+      'Could not synchronize playback. Rejoin the room and try again.',
   }
   return {
     code,
@@ -73,7 +85,9 @@ async function authorizedRoom(
   const room = await loadRoom(roomId)
   if (
     room.status !== 'open' ||
-    !room.participants.some((participant) => participant.userId === socket.data.userId)
+    !room.participants.some(
+      (participant) => participant.userId === socket.data.userId,
+    )
   )
     throw new PlaybackOperationError('NOT_IN_ROOM')
   return room
@@ -114,8 +128,14 @@ export function registerPlaybackEvents(
           socket.data.userId,
         )
         const mediaState = store.snapshot(room)
+        resetSubtitleMedia(
+          parsed.data.roomId,
+          mediaState.media?.mediaId ?? null,
+        )
+        const subtitleState = subtitleStateStore.snapshot(room)
         io.to(parsed.data.roomId).emit('media:state', mediaState)
         io.to(parsed.data.roomId).emit('playback:state', playback)
+        io.to(parsed.data.roomId).emit('subtitle:state', subtitleState)
         ack({ ok: true, value: { mediaState, playback } })
       } catch (error) {
         report(socket, ack, error)
@@ -163,7 +183,11 @@ export function registerPlaybackEvents(
         return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
       const parsed = playbackCommandSchema.safeParse(input)
       if (!parsed.success)
-        return report(socket, ack, new PlaybackOperationError('INVALID_COMMAND'))
+        return report(
+          socket,
+          ack,
+          new PlaybackOperationError('INVALID_COMMAND'),
+        )
       try {
         const room = await authorizedRoom(socket, parsed.data.roomId, loadRoom)
         if (room.hostUserId !== socket.data.userId)
@@ -178,12 +202,18 @@ export function registerPlaybackEvents(
 
     socket.on('playback:sync', async (input) => {
       if (limited(socket.data.userId)) {
-        socket.emit('room:error', publicError(new PlaybackOperationError('RATE_LIMITED')))
+        socket.emit(
+          'room:error',
+          publicError(new PlaybackOperationError('RATE_LIMITED')),
+        )
         return
       }
       const parsed = playbackSyncSchema.safeParse(input)
       if (!parsed.success) {
-        socket.emit('room:error', publicError(new PlaybackOperationError('INVALID_SYNC')))
+        socket.emit(
+          'room:error',
+          publicError(new PlaybackOperationError('INVALID_SYNC')),
+        )
         return
       }
       try {
@@ -195,6 +225,7 @@ export function registerPlaybackEvents(
           serverTime,
           mediaState: store.snapshot(room),
           playback: store.playback(parsed.data.roomId),
+          subtitleState: subtitleStateStore.snapshot(room),
         }
         socket.emit('playback:sync-response', response)
         socket.emit('media:state', response.mediaState)
@@ -209,17 +240,26 @@ export function registerPlaybackEvents(
       if (!roomId) return
       // The room handler removes the member lease independently. Clear stale readiness
       // for this identity when there is no second live socket representing it.
-      void io.in(roomId).fetchSockets().then(async (sockets) => {
-        if (sockets.some((item) => item.data.userId === socket.data.userId)) return
-        store.clearReadiness(roomId, socket.data.userId)
-        try {
-          const room = await loadRoom(roomId)
-          const mediaState: MediaState = store.snapshot(room)
-          io.to(roomId).emit('media:state', mediaState)
-        } catch {
-          // Room membership cleanup handles expired and closed rooms.
-        }
-      })
+      void io
+        .in(roomId)
+        .fetchSockets()
+        .then(async (sockets) => {
+          if (sockets.some((item) => item.data.userId === socket.data.userId))
+            return
+          store.clearReadiness(roomId, socket.data.userId)
+          resetSubtitleReadiness(roomId, socket.data.userId)
+          try {
+            const room = await loadRoom(roomId)
+            const mediaState: MediaState = store.snapshot(room)
+            io.to(roomId).emit('media:state', mediaState)
+            io.to(roomId).emit(
+              'subtitle:state',
+              subtitleStateStore.snapshot(room),
+            )
+          } catch {
+            // Room membership cleanup handles expired and closed rooms.
+          }
+        })
     })
   })
 }
@@ -230,4 +270,5 @@ export function resetPlaybackMember(roomId: string, userId: string) {
 
 export function clearPlaybackRoom(roomId: string) {
   playbackStateStore.removeRoom(roomId)
+  clearSubtitleRoom(roomId)
 }

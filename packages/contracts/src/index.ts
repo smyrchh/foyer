@@ -15,7 +15,11 @@ export const localMediaSchema = z.object({
   filename: z.string().min(1).max(255),
   sizeBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   mimeType: z.enum(['video/mp4', 'video/webm']),
-  durationSeconds: z.number().finite().positive().max(24 * 60 * 60),
+  durationSeconds: z
+    .number()
+    .finite()
+    .positive()
+    .max(24 * 60 * 60),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
 })
 export const mediaSelectSchema = z.object({
@@ -54,11 +58,48 @@ export const playbackSyncSchema = z.object({
   roomId: roomIdSchema,
   clientSentAt: z.number().finite(),
 })
+export const subtitleMetadataSchema = z
+  .object({
+    subtitleId: z.string().uuid(),
+    filename: z.string().min(1).max(255),
+    format: z.enum(['srt', 'vtt']),
+    language: z.string().trim().min(2).max(35).nullable(),
+    sizeBytes: z.number().int().positive().max(1_048_576),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+    revision: z.number().int().positive(),
+  })
+  .strict()
+export const subtitleSelectSchema = z
+  .object({
+    roomId: roomIdSchema,
+    mediaId: z.string().uuid(),
+    subtitle: subtitleMetadataSchema.omit({ revision: true }).nullable(),
+  })
+  .strict()
+export const subtitleReadySchema = z
+  .object({
+    roomId: roomIdSchema,
+    subtitleId: z.string().uuid(),
+    revision: z.number().int().positive(),
+    status: z.enum(['checking', 'ready', 'mismatch', 'skipped', 'unsupported']),
+  })
+  .strict()
 export type RoomCreateInput = z.infer<typeof roomCreateSchema>
 export type RoomJoinInput = z.infer<typeof roomJoinSchema>
 export type LocalMediaMetadata = z.infer<typeof localMediaSchema>
-export type MediaParticipantStatus = z.infer<typeof mediaReadySchema>['status'] | 'waiting'
+export type MediaParticipantStatus =
+  z.infer<typeof mediaReadySchema>['status'] | 'waiting'
 export type PlaybackCommandInput = z.infer<typeof playbackCommandSchema>
+export type SubtitleMetadata = z.infer<typeof subtitleMetadataSchema>
+export type SubtitleStatus =
+  'waiting' | 'checking' | 'ready' | 'mismatch' | 'skipped' | 'unsupported'
+export type SubtitleState = {
+  roomId: RoomId
+  mediaId: string | null
+  subtitle: SubtitleMetadata | null
+  participants: Array<{ userId: string; status: SubtitleStatus }>
+  revision: number
+}
 export type RoomSnapshot = {
   roomId: RoomId
   hostUserId: string
@@ -95,6 +136,7 @@ export type PlaybackSyncResponse = {
   serverTime: number
   mediaState: MediaState
   playback: PlaybackState
+  subtitleState: SubtitleState
 }
 export type FeatureAck<T> =
   | { ok: true; value: T }
@@ -115,7 +157,9 @@ export interface ClientToServerEvents {
   ) => void
   'media:select': (
     input: z.infer<typeof mediaSelectSchema>,
-    ack: (result: FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>) => void,
+    ack: (
+      result: FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>,
+    ) => void,
   ) => void
   'media:ready': (
     input: z.infer<typeof mediaReadySchema>,
@@ -126,6 +170,14 @@ export interface ClientToServerEvents {
     ack: (result: FeatureAck<PlaybackState>) => void,
   ) => void
   'playback:sync': (input: z.infer<typeof playbackSyncSchema>) => void
+  'subtitle:select': (
+    input: z.infer<typeof subtitleSelectSchema>,
+    ack: (result: FeatureAck<SubtitleState>) => void,
+  ) => void
+  'subtitle:ready': (
+    input: z.infer<typeof subtitleReadySchema>,
+    ack: (result: FeatureAck<SubtitleState>) => void,
+  ) => void
 }
 export interface ServerToClientEvents {
   'room:created': (room: RoomSnapshot) => void
@@ -134,7 +186,12 @@ export interface ServerToClientEvents {
   'room:presence': (room: RoomSnapshot) => void
   'room:error': (error: { code: string; message: string }) => void
   'media:state': (state: MediaState) => void
-  'media:participant-ready': (readiness: { roomId: RoomId; userId: string; status: MediaParticipantStatus }) => void
+  'media:participant-ready': (readiness: {
+    roomId: RoomId
+    userId: string
+    status: MediaParticipantStatus
+  }) => void
   'playback:state': (state: PlaybackState) => void
   'playback:sync-response': (response: PlaybackSyncResponse) => void
+  'subtitle:state': (state: SubtitleState) => void
 }

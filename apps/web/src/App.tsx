@@ -17,6 +17,7 @@ import { getOrCreateSession } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { connectRoomSocket, type RoomSocket } from './lib/room-socket'
 import LocalPlaybackRoom from './features/playback/LocalPlaybackRoom'
+import AnimatedContent from './components/ui/AnimatedContent'
 
 function Brand() {
   return (
@@ -207,7 +208,13 @@ function LandingPage() {
       <main>
         <section className="hero">
           <div className="container hero-grid">
-            <div className="hero-copy">
+            <AnimatedContent
+              className="hero-copy"
+              trigger="mount"
+              distance={28}
+              duration={0.7}
+              ease="power3.out"
+            >
               <p className="eyebrow">YOUR PEOPLE. YOUR PICK. YOUR PLACE.</p>
               <h1>
                 Same movie.
@@ -219,68 +226,86 @@ function LandingPage() {
                 couch. Pick a film, gather your friends, and press play
                 together.
               </p>
-            </div>
-            <section className="room-card" aria-label="Create or join a room">
-              <h2>Your next movie night</h2>
-              <label htmlFor="username">Your name</label>
-              <input
-                id="username"
-                autoComplete="nickname"
-                maxLength={32}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="What should friends call you?"
-              />
-              <button
-                className="button full"
-                disabled={!validName || authLoading || busy}
-                onClick={create}
-              >
-                {busy ? 'Working…' : 'Create a private room'}
-              </button>
-              <div className="divider">
-                <span />
-                or join your friends
-                <span />
-              </div>
-              <label htmlFor="room-id">Room ID or invite link</label>
-              <div className="join-row">
+            </AnimatedContent>
+            <AnimatedContent
+              trigger="mount"
+              distance={22}
+              duration={0.7}
+              delay={0.12}
+            >
+              <section className="room-card" aria-label="Create or join a room">
+                <h2>Your next movie night</h2>
+                <label htmlFor="username">Your name</label>
                 <input
-                  id="room-id"
-                  value={roomId}
-                  onChange={(e) => setRoomId(e.target.value)}
-                  placeholder="Paste an invite link or ID"
+                  id="username"
+                  autoComplete="nickname"
+                  maxLength={32}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="What should friends call you?"
                 />
                 <button
-                  className="button"
+                  className="button full"
                   disabled={!validName || authLoading || busy}
-                  onClick={join}
+                  onClick={create}
                 >
-                  Join
+                  {busy ? 'Working…' : 'Create a private room'}
                 </button>
-              </div>
-              {authLoading && (
-                <p role="status">Preparing your private identity…</p>
-              )}
-              {(error || authError) && (
-                <p className="error" role="alert">
-                  {error || authError}
-                </p>
-              )}
-            </section>
+                <div className="divider">
+                  <span />
+                  or join your friends
+                  <span />
+                </div>
+                <label htmlFor="room-id">Room ID or invite link</label>
+                <div className="join-row">
+                  <input
+                    id="room-id"
+                    value={roomId}
+                    onChange={(e) => setRoomId(e.target.value)}
+                    placeholder="Paste an invite link or ID"
+                  />
+                  <button
+                    className="button"
+                    disabled={!validName || authLoading || busy}
+                    onClick={join}
+                  >
+                    Join
+                  </button>
+                </div>
+                {authLoading && (
+                  <p role="status">Preparing your private identity…</p>
+                )}
+                {(error || authError) && (
+                  <p className="error" role="alert">
+                    {error || authError}
+                  </p>
+                )}
+              </section>
+            </AnimatedContent>
           </div>
         </section>
         <section className="features section" id="features">
           <div className="container">
-            <div className="section-intro">
+            <AnimatedContent
+              className="section-intro"
+              distance={24}
+              duration={0.65}
+              threshold={0.18}
+            >
               <p className="eyebrow">THE GOOD PART</p>
               <h2>
                 Better when
                 <br />
                 <em>you’re together.</em>
               </h2>
-            </div>
-            <div className="feature-grid">
+            </AnimatedContent>
+            <AnimatedContent
+              className="feature-grid"
+              distance={22}
+              duration={0.6}
+              stagger={0.12}
+              threshold={0.15}
+            >
               {[
                 [
                   'In sync, down to the moment',
@@ -301,26 +326,30 @@ function LandingPage() {
                   <p>{text}</p>
                 </article>
               ))}
-            </div>
+            </AnimatedContent>
           </div>
         </section>
         <section className="how section" id="how-it-works">
           <div className="container">
             <p className="eyebrow">THREE LITTLE STEPS</p>
-            <h2>Make a night of it.</h2>
-            <ol className="steps">
-              {[
-                'Create a private room',
-                'Share the invitation link',
-                'Join the lobby together',
-              ].map((step, i) => (
-                <li key={step}>
-                  <span className="step-num">0{i + 1}</span>
-                  <h3>{step}</h3>
-                  <Check size={17} />
-                </li>
-              ))}
-            </ol>
+            <AnimatedContent distance={24} duration={0.65} threshold={0.18}>
+              <h2>Make a night of it.</h2>
+            </AnimatedContent>
+            <AnimatedContent distance={20} duration={0.65} threshold={0.15}>
+              <ol className="steps">
+                {[
+                  'Create a private room',
+                  'Share the invitation link',
+                  'Join the lobby together',
+                ].map((step, i) => (
+                  <li key={step}>
+                    <span className="step-num">0{i + 1}</span>
+                    <h3>{step}</h3>
+                    <Check size={17} />
+                  </li>
+                ))}
+              </ol>
+            </AnimatedContent>
           </div>
         </section>
       </main>
