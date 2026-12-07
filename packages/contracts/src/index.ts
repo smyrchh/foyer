@@ -11,8 +11,54 @@ export const roomJoinSchema = z.object({
 })
 export const roomLeaveSchema = z.object({ roomId: roomIdSchema })
 export const roomSyncSchema = z.object({ roomId: roomIdSchema })
+export const localMediaSchema = z.object({
+  filename: z.string().min(1).max(255),
+  sizeBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  mimeType: z.enum(['video/mp4', 'video/webm']),
+  durationSeconds: z.number().finite().positive().max(24 * 60 * 60),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+})
+export const mediaSelectSchema = z.object({
+  roomId: roomIdSchema,
+  media: localMediaSchema,
+})
+export const mediaReadySchema = z.object({
+  roomId: roomIdSchema,
+  mediaId: z.string().uuid(),
+  status: z.enum(['checking', 'ready', 'mismatch', 'unsupported']),
+})
+export const playbackCommandSchema = z.discriminatedUnion('action', [
+  z.object({
+    roomId: roomIdSchema,
+    mediaId: z.string().uuid(),
+    expectedRevision: z.number().int().nonnegative(),
+    action: z.literal('play'),
+    positionSeconds: z.number().finite().nonnegative(),
+  }),
+  z.object({
+    roomId: roomIdSchema,
+    mediaId: z.string().uuid(),
+    expectedRevision: z.number().int().nonnegative(),
+    action: z.literal('pause'),
+    positionSeconds: z.number().finite().nonnegative(),
+  }),
+  z.object({
+    roomId: roomIdSchema,
+    mediaId: z.string().uuid(),
+    expectedRevision: z.number().int().nonnegative(),
+    action: z.literal('seek'),
+    positionSeconds: z.number().finite().nonnegative(),
+  }),
+])
+export const playbackSyncSchema = z.object({
+  roomId: roomIdSchema,
+  clientSentAt: z.number().finite(),
+})
 export type RoomCreateInput = z.infer<typeof roomCreateSchema>
 export type RoomJoinInput = z.infer<typeof roomJoinSchema>
+export type LocalMediaMetadata = z.infer<typeof localMediaSchema>
+export type MediaParticipantStatus = z.infer<typeof mediaReadySchema>['status'] | 'waiting'
+export type PlaybackCommandInput = z.infer<typeof playbackCommandSchema>
 export type RoomSnapshot = {
   roomId: RoomId
   hostUserId: string
@@ -28,6 +74,31 @@ export type RoomSnapshot = {
 export type RoomAck =
   | { ok: true; room: RoomSnapshot }
   | { ok: false; error: { code: string; message: string } }
+export type RoomMediaMetadata = LocalMediaMetadata & { mediaId: string }
+export type MediaReadiness = { userId: string; status: MediaParticipantStatus }
+export type MediaState = {
+  roomId: RoomId
+  media: RoomMediaMetadata | null
+  participants: MediaReadiness[]
+}
+export type PlaybackState = {
+  roomId: RoomId
+  mediaId: string | null
+  positionSeconds: number
+  isPlaying: boolean
+  revision: number
+  updatedAt: number
+}
+export type PlaybackSyncResponse = {
+  roomId: RoomId
+  clientSentAt: number
+  serverTime: number
+  mediaState: MediaState
+  playback: PlaybackState
+}
+export type FeatureAck<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: { code: string; message: string } }
 export interface ClientToServerEvents {
   'room:create': (
     input: RoomCreateInput,
@@ -42,6 +113,19 @@ export interface ClientToServerEvents {
     input: z.infer<typeof roomSyncSchema>,
     ack: (result: RoomAck) => void,
   ) => void
+  'media:select': (
+    input: z.infer<typeof mediaSelectSchema>,
+    ack: (result: FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>) => void,
+  ) => void
+  'media:ready': (
+    input: z.infer<typeof mediaReadySchema>,
+    ack: (result: FeatureAck<MediaState>) => void,
+  ) => void
+  'playback:command': (
+    input: PlaybackCommandInput,
+    ack: (result: FeatureAck<PlaybackState>) => void,
+  ) => void
+  'playback:sync': (input: z.infer<typeof playbackSyncSchema>) => void
 }
 export interface ServerToClientEvents {
   'room:created': (room: RoomSnapshot) => void
@@ -49,4 +133,8 @@ export interface ServerToClientEvents {
   'room:state': (room: RoomSnapshot) => void
   'room:presence': (room: RoomSnapshot) => void
   'room:error': (error: { code: string; message: string }) => void
+  'media:state': (state: MediaState) => void
+  'media:participant-ready': (readiness: { roomId: RoomId; userId: string; status: MediaParticipantStatus }) => void
+  'playback:state': (state: PlaybackState) => void
+  'playback:sync-response': (response: PlaybackSyncResponse) => void
 }

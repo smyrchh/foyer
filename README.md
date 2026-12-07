@@ -1,6 +1,6 @@
 # Afterhours
 
-Afterhours is a private watch-party app for groups of up to three, with anonymous identities and private room invitations. Phase 1 code includes a Vite React frontend, Node/Socket.IO server, Supabase integration, room management migration, and shared validation contracts. Apply the Supabase migration and configure local environment before the room workflow can operate. Playback and chat are not implemented.
+Afterhours is a private watch-party app for groups of up to three, with anonymous identities and private room invitations. Create a room, invite friends, and synchronize local MP4 or WebM copies through the authenticated Socket.IO server. Video files remain on each participant's device; only metadata and playback commands are sent to the server.
 
 ## Requirements
-Node.js 20+ and npm. Run `npm install`, then `npm run dev`. See [DEVELOPMENT.md](DEVELOPMENT.md) for independent app commands and checks. Current scope is the technical scaffold: health endpoint and basic shared validation only; room features are planned.
+Node.js 20+ and npm are required. Configure the frontend and backend environment files, apply the room migration, and enable Supabase Anonymous Sign-ins. Run `npm install`, then `npm run dev`. See [DEVELOPMENT.md](DEVELOPMENT.md) for setup and [TESTING.md](TESTING.md) for checks and a manual two-browser playback procedure. Local playback state is held in server memory and resets when the Node process restarts.

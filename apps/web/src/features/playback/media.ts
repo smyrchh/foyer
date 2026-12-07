@@ -1,0 +1,76 @@
+import type { LocalMediaMetadata, RoomMediaMetadata } from '@afterhours/contracts'
+
+const CHUNK_BYTES = 64 * 1024
+
+function readBlob(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected file.'))
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(reader.result)
+      else reject(new Error('Could not read the selected file.'))
+    }
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
+export function supportedVideoMime(file: File): 'video/mp4' | 'video/webm' | null {
+  if (file.type === 'video/mp4' || file.type === 'video/webm') return file.type
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  if (extension === 'mp4') return 'video/mp4'
+  if (extension === 'webm') return 'video/webm'
+  return null
+}
+
+export async function fingerprintFile(file: File): Promise<string> {
+  if (!globalThis.crypto?.subtle)
+    throw new Error('Secure browser hashing is unavailable in this context.')
+  const first = new Uint8Array(await readBlob(file.slice(0, CHUNK_BYTES)))
+  const last = new Uint8Array(
+    await readBlob(file.slice(Math.max(0, file.size - CHUNK_BYTES), file.size)),
+  )
+  const size = new ArrayBuffer(8)
+  new DataView(size).setBigUint64(0, BigInt(file.size))
+  const sample = new Uint8Array(size.byteLength + first.byteLength + last.byteLength)
+  sample.set(new Uint8Array(size), 0)
+  sample.set(first, size.byteLength)
+  sample.set(last, size.byteLength + first.byteLength)
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', sample)
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function createFileMetadata(
+  file: File,
+  durationSeconds: number,
+  mimeType: 'video/mp4' | 'video/webm',
+): Promise<LocalMediaMetadata> {
+  if (file.size <= 0 || !Number.isSafeInteger(file.size))
+    throw new Error('This video file is empty or too large to inspect safely.')
+  if (file.name.length > 255)
+    throw new Error('This video filename is too long to share with the room.')
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0)
+    throw new Error('This file does not contain a readable video duration.')
+  if (durationSeconds > 24 * 60 * 60)
+    throw new Error('Videos longer than 24 hours are not supported.')
+  return {
+    filename: file.name,
+    sizeBytes: file.size,
+    mimeType,
+    durationSeconds,
+    fingerprint: await fingerprintFile(file),
+  }
+}
+
+export function mediaMatches(
+  local: LocalMediaMetadata,
+  host: RoomMediaMetadata,
+  durationToleranceSeconds = 0.5,
+) {
+  return (
+    local.sizeBytes === host.sizeBytes &&
+    local.mimeType === host.mimeType &&
+    local.fingerprint === host.fingerprint &&
+    Math.abs(local.durationSeconds - host.durationSeconds) <= durationToleranceSeconds
+  )
+}

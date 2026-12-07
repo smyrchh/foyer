@@ -28,3 +28,6 @@ Reconsider persistence scope if product requirements call for durable chat, user
 
 ## Unresolved policies
 Room TTL, abandoned-room cleanup, snapshot frequency and atomicity, retention, host departure, and recovery behavior after restart.
+
+## Current implementation note
+The current Phase 1 schema persists room metadata and membership leases. Local playback metadata and position are memory-only, so the approved recovery-snapshot capability remains future work; no playback database migration is part of local playback implementation.

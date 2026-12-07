@@ -16,6 +16,7 @@ import {
 import { getOrCreateSession } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { connectRoomSocket, type RoomSocket } from './lib/room-socket'
+import LocalPlaybackRoom from './features/playback/LocalPlaybackRoom'
 
 function Brand() {
   return (
@@ -415,7 +416,7 @@ function RoomPage() {
         <Link to="/" className="back-link">
           ← Back to Afterhours
         </Link>
-        <section className="room-card lobby">
+        <section className={`room-card lobby${room ? ' has-watch-room' : ''}`}>
           <p className="eyebrow">PRIVATE WATCH ROOM</p>
           <h1>{room ? 'You’re in.' : 'Join the room'}</h1>
           <p className="room-id">
@@ -438,26 +439,14 @@ function RoomPage() {
                   {connected ? 'Connected' : 'Reconnecting…'}
                 </span>
               </div>
-              <h2>
-                People here{' '}
-                <small>
-                  {room.participants.length}/{room.maxParticipants}
-                </small>
-              </h2>
-              <ul className="participant-list">
-                {room.participants.map((p) => (
-                  <li key={p.userId}>
-                    <span className="participant-avatar">
-                      {p.username.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span>
-                      {p.username}
-                      <small>{p.online ? 'Online' : 'Reconnecting'}</small>
-                    </span>
-                    {p.isHost && <b className="host-badge">HOST</b>}
-                  </li>
-                ))}
-              </ul>
+              {socket && identity && (
+                <LocalPlaybackRoom
+                  roomId={roomId}
+                  userId={identity.userId}
+                  room={room}
+                  socket={socket}
+                />
+              )}
               <button className="button leave-button" onClick={leave}>
                 Leave room
               </button>

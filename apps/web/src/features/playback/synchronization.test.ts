@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { driftCorrection, estimateServerOffset, expectedPosition, isNewerRevision } from './synchronization'
+import type { PlaybackState } from '@afterhours/contracts'
+
+const state: PlaybackState = {
+  roomId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8',
+  mediaId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8',
+  positionSeconds: 20,
+  isPlaying: true,
+  revision: 7,
+  updatedAt: 10_000,
+}
+
+describe('playback synchronization math', () => {
+  it('estimates server clock offset from a round trip midpoint', () => {
+    expect(estimateServerOffset(1000, 1600, 1200)).toBe(500)
+  })
+
+  it('projects playing state from its server timestamp but holds paused position', () => {
+    expect(expectedPosition(state, 12_500)).toBe(22.5)
+    expect(expectedPosition({ ...state, isPlaying: false }, 12_500)).toBe(20)
+  })
+
+  it('uses a rate adjustment for moderate drift and seeks for large drift', () => {
+    expect(driftCorrection(20.1, 20.2)).toEqual({ kind: 'none', playbackRate: 1 })
+    expect(driftCorrection(20, 20.6)).toEqual({ kind: 'rate', playbackRate: 1.1 })
+    expect(driftCorrection(22, 20)).toEqual({ kind: 'seek', playbackRate: 1 })
+  })
+
+  it('accepts only strictly newer playback revisions', () => {
+    expect(isNewerRevision(5, 6)).toBe(true)
+    expect(isNewerRevision(5, 5)).toBe(false)
+    expect(isNewerRevision(5, 4)).toBe(false)
+  })
+})

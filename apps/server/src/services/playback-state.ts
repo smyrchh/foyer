@@ -1,0 +1,133 @@
+import { randomUUID } from 'node:crypto'
+import type {
+  LocalMediaMetadata,
+  MediaParticipantStatus,
+  MediaState,
+  PlaybackCommandInput,
+  PlaybackState,
+  RoomMediaMetadata,
+  RoomSnapshot,
+} from '@afterhours/contracts'
+
+type RoomPlayback = {
+  media: RoomMediaMetadata | null
+  readiness: Map<string, MediaParticipantStatus>
+  playback: PlaybackState
+}
+
+export class PlaybackStateStore {
+  private readonly rooms = new Map<string, RoomPlayback>()
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  private get(roomId: string): RoomPlayback {
+    let state = this.rooms.get(roomId)
+    if (!state) {
+      state = {
+        media: null,
+        readiness: new Map(),
+        playback: {
+          roomId,
+          mediaId: null,
+          positionSeconds: 0,
+          isPlaying: false,
+          revision: 0,
+          updatedAt: this.now(),
+        },
+      }
+      this.rooms.set(roomId, state)
+    }
+    return state
+  }
+
+  snapshot(room: RoomSnapshot): MediaState {
+    const state = this.get(room.roomId)
+    return {
+      roomId: room.roomId,
+      media: state.media,
+      participants: room.participants.map(({ userId }) => ({
+        userId,
+        status: state.readiness.get(userId) ?? 'waiting',
+      })),
+    }
+  }
+
+  playback(roomId: string): PlaybackState {
+    return { ...this.get(roomId).playback }
+  }
+
+  selectMedia(roomId: string, metadata: LocalMediaMetadata, hostUserId: string) {
+    const state = this.get(roomId)
+    const media: RoomMediaMetadata = { ...metadata, mediaId: randomUUID() }
+    state.media = media
+    state.readiness.clear()
+    state.readiness.set(hostUserId, 'checking')
+    state.playback = {
+      roomId,
+      mediaId: media.mediaId,
+      positionSeconds: 0,
+      isPlaying: false,
+      revision: state.playback.revision + 1,
+      updatedAt: this.now(),
+    }
+    return { media, playback: { ...state.playback } }
+  }
+
+  setReadiness(
+    roomId: string,
+    userId: string,
+    mediaId: string,
+    status: MediaParticipantStatus,
+  ) {
+    const state = this.get(roomId)
+    if (!state.media || state.media.mediaId !== mediaId) return false
+    state.readiness.set(userId, status)
+    return true
+  }
+
+  clearReadiness(roomId: string, userId: string) {
+    this.rooms.get(roomId)?.readiness.delete(userId)
+  }
+
+  removeRoom(roomId: string) {
+    this.rooms.delete(roomId)
+  }
+
+  command(input: PlaybackCommandInput, hostUserId: string): PlaybackState {
+    const state = this.get(input.roomId)
+    if (!state.media)
+      throw new PlaybackOperationError('MEDIA_NOT_SELECTED')
+    if (
+      state.media.mediaId !== input.mediaId ||
+      state.playback.revision !== input.expectedRevision
+    )
+      throw new PlaybackOperationError('STALE_PLAYBACK')
+    if (state.readiness.get(hostUserId) !== 'ready')
+      throw new PlaybackOperationError('HOST_NOT_READY')
+
+    const positionSeconds = Math.min(
+      input.positionSeconds,
+      state.media.durationSeconds,
+    )
+    state.playback = {
+      roomId: input.roomId,
+      mediaId: state.media.mediaId,
+      positionSeconds,
+      isPlaying:
+        input.action === 'play'
+          ? true
+          : input.action === 'pause'
+            ? false
+            : state.playback.isPlaying,
+      revision: state.playback.revision + 1,
+      updatedAt: this.now(),
+    }
+    return { ...state.playback }
+  }
+}
+
+export class PlaybackOperationError extends Error {
+  constructor(public readonly code: string) {
+    super(code)
+  }
+}

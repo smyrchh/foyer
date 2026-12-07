@@ -15,6 +15,7 @@ import {
   RoomServiceError,
   roomManagement,
 } from '../services/room-management.js'
+import { clearPlaybackRoom, resetPlaybackMember } from './playback.js'
 
 type AuthData = { userId: string; username?: string; activeRoom?: string }
 type RoomSocket = Socket<
@@ -174,6 +175,10 @@ export function registerRoomEvents(
             if (oldRoom) await publish(io, oldRoom, 'room:presence')
           }
         }
+        if (!socketsByMember.get(key(room.roomId, s.data.userId))?.size) {
+          // A refreshed or reconnected browser has no retained File handle.
+          resetPlaybackMember(room.roomId, s.data.userId)
+        }
         await s.join(room.roomId)
         remember(room.roomId, s)
         s.data.username = parsed.data.username
@@ -239,6 +244,8 @@ export function registerRoomEvents(
         const room = lastSocket
           ? await roomManagement.leave(s.data.userId, parsed.data.roomId)
           : await roomManagement.snapshot(parsed.data.roomId)
+        if (lastSocket) resetPlaybackMember(parsed.data.roomId, s.data.userId)
+        if (room?.status === 'closed') clearPlaybackRoom(parsed.data.roomId)
         s.data.activeRoom = undefined
         ack({
           ok: true,
@@ -274,6 +281,8 @@ export function registerRoomEvents(
       if (!roomId || !forget(roomId, s)) return
       try {
         const room = await roomManagement.disconnect(s.data.userId, roomId)
+        resetPlaybackMember(roomId, s.data.userId)
+        if (room.status === 'closed') clearPlaybackRoom(roomId)
         await publish(io, room, 'room:presence')
       } catch {
         /* Lease expiry is the cleanup fallback. */

@@ -1,0 +1,233 @@
+import type {
+  ClientToServerEvents,
+  FeatureAck,
+  MediaState,
+  PlaybackSyncResponse,
+  RoomSnapshot,
+  ServerToClientEvents,
+} from '@afterhours/contracts'
+import {
+  mediaReadySchema,
+  mediaSelectSchema,
+  playbackCommandSchema,
+  playbackSyncSchema,
+} from '@afterhours/contracts'
+import type { Server, Socket } from 'socket.io'
+import {
+  PlaybackOperationError,
+  PlaybackStateStore,
+} from '../services/playback-state.js'
+
+type AuthData = { userId: string; username?: string; activeRoom?: string }
+type PlaybackSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<never, never>,
+  AuthData
+>
+type LoadRoom = (roomId: string) => Promise<RoomSnapshot>
+const operationWindow = new Map<string, number[]>()
+const playbackStateStore = new PlaybackStateStore()
+
+function limited(userId: string) {
+  const now = Date.now()
+  const recent = (operationWindow.get(userId) ?? []).filter(
+    (time) => now - time < 60_000,
+  )
+  if (recent.length >= 60) return true
+  recent.push(now)
+  operationWindow.set(userId, recent)
+  return false
+}
+
+function publicError(error: unknown) {
+  const code = error instanceof PlaybackOperationError ? error.code : 'PLAYBACK_FAILED'
+  const messages: Record<string, string> = {
+    MEDIA_NOT_SELECTED: 'The host needs to select a video first.',
+    HOST_NOT_READY: 'The host video is not ready yet.',
+    NOT_HOST: 'Only the host can control room playback.',
+    NOT_IN_ROOM: 'Join this room before changing playback.',
+    MEDIA_NOT_CURRENT: 'The selected video has changed. Choose the current video.',
+    STALE_PLAYBACK: 'Room playback changed. Sync the latest state and try again.',
+    RATE_LIMITED: 'Too many media actions. Wait a moment and try again.',
+    INVALID_MEDIA: 'Choose a supported MP4 or WebM video with readable metadata.',
+    INVALID_COMMAND: 'The playback command is invalid. Sync the room and try again.',
+    INVALID_SYNC: 'Could not synchronize playback. Rejoin the room and try again.',
+  }
+  return {
+    code,
+    message: messages[code] ?? 'The playback request could not be completed.',
+  }
+}
+
+function isInRoom(socket: PlaybackSocket, roomId: string) {
+  return socket.rooms.has(roomId)
+}
+
+async function authorizedRoom(
+  socket: PlaybackSocket,
+  roomId: string,
+  loadRoom: LoadRoom,
+) {
+  if (!isInRoom(socket, roomId)) throw new PlaybackOperationError('NOT_IN_ROOM')
+  const room = await loadRoom(roomId)
+  if (
+    room.status !== 'open' ||
+    !room.participants.some((participant) => participant.userId === socket.data.userId)
+  )
+    throw new PlaybackOperationError('NOT_IN_ROOM')
+  return room
+}
+
+function report<T>(
+  socket: PlaybackSocket,
+  acknowledge: (result: FeatureAck<T>) => void,
+  error: unknown,
+) {
+  const publicFailure = publicError(error)
+  const result: FeatureAck<T> = { ok: false, error: publicFailure }
+  acknowledge(result)
+  socket.emit('room:error', publicFailure)
+}
+
+export function registerPlaybackEvents(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  loadRoom: LoadRoom,
+  store = playbackStateStore,
+) {
+  io.on('connection', (rawSocket) => {
+    const socket = rawSocket as PlaybackSocket
+    socket.on('media:select', async (input, acknowledge) => {
+      const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
+      if (limited(socket.data.userId))
+        return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
+      const parsed = mediaSelectSchema.safeParse(input)
+      if (!parsed.success)
+        return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
+      try {
+        const room = await authorizedRoom(socket, parsed.data.roomId, loadRoom)
+        if (room.hostUserId !== socket.data.userId)
+          throw new PlaybackOperationError('NOT_HOST')
+        const { playback } = store.selectMedia(
+          parsed.data.roomId,
+          parsed.data.media,
+          socket.data.userId,
+        )
+        const mediaState = store.snapshot(room)
+        io.to(parsed.data.roomId).emit('media:state', mediaState)
+        io.to(parsed.data.roomId).emit('playback:state', playback)
+        ack({ ok: true, value: { mediaState, playback } })
+      } catch (error) {
+        report(socket, ack, error)
+      }
+    })
+
+    socket.on('media:ready', async (input, acknowledge) => {
+      const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
+      if (limited(socket.data.userId))
+        return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
+      const parsed = mediaReadySchema.safeParse(input)
+      if (!parsed.success)
+        return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
+      try {
+        const room = await authorizedRoom(socket, parsed.data.roomId, loadRoom)
+        if (
+          !store.setReadiness(
+            parsed.data.roomId,
+            socket.data.userId,
+            parsed.data.mediaId,
+            parsed.data.status,
+          )
+        )
+          throw new PlaybackOperationError('MEDIA_NOT_CURRENT')
+        const mediaState = store.snapshot(room)
+        const readiness = mediaState.participants.find(
+          (participant) => participant.userId === socket.data.userId,
+        )
+        if (readiness) {
+          io.to(parsed.data.roomId).emit('media:participant-ready', {
+            roomId: parsed.data.roomId,
+            ...readiness,
+          })
+        }
+        io.to(parsed.data.roomId).emit('media:state', mediaState)
+        ack({ ok: true, value: mediaState })
+      } catch (error) {
+        report(socket, ack, error)
+      }
+    })
+
+    socket.on('playback:command', async (input, acknowledge) => {
+      const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
+      if (limited(socket.data.userId))
+        return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
+      const parsed = playbackCommandSchema.safeParse(input)
+      if (!parsed.success)
+        return report(socket, ack, new PlaybackOperationError('INVALID_COMMAND'))
+      try {
+        const room = await authorizedRoom(socket, parsed.data.roomId, loadRoom)
+        if (room.hostUserId !== socket.data.userId)
+          throw new PlaybackOperationError('NOT_HOST')
+        const state = store.command(parsed.data, socket.data.userId)
+        io.to(parsed.data.roomId).emit('playback:state', state)
+        ack({ ok: true, value: state })
+      } catch (error) {
+        report(socket, ack, error)
+      }
+    })
+
+    socket.on('playback:sync', async (input) => {
+      if (limited(socket.data.userId)) {
+        socket.emit('room:error', publicError(new PlaybackOperationError('RATE_LIMITED')))
+        return
+      }
+      const parsed = playbackSyncSchema.safeParse(input)
+      if (!parsed.success) {
+        socket.emit('room:error', publicError(new PlaybackOperationError('INVALID_SYNC')))
+        return
+      }
+      try {
+        const room = await authorizedRoom(socket, parsed.data.roomId, loadRoom)
+        const serverTime = Date.now()
+        const response: PlaybackSyncResponse = {
+          roomId: parsed.data.roomId,
+          clientSentAt: parsed.data.clientSentAt,
+          serverTime,
+          mediaState: store.snapshot(room),
+          playback: store.playback(parsed.data.roomId),
+        }
+        socket.emit('playback:sync-response', response)
+        socket.emit('media:state', response.mediaState)
+        socket.emit('playback:state', response.playback)
+      } catch (error) {
+        socket.emit('room:error', publicError(error))
+      }
+    })
+
+    socket.on('disconnect', () => {
+      const roomId = socket.data.activeRoom
+      if (!roomId) return
+      // The room handler removes the member lease independently. Clear stale readiness
+      // for this identity when there is no second live socket representing it.
+      void io.in(roomId).fetchSockets().then(async (sockets) => {
+        if (sockets.some((item) => item.data.userId === socket.data.userId)) return
+        store.clearReadiness(roomId, socket.data.userId)
+        try {
+          const room = await loadRoom(roomId)
+          const mediaState: MediaState = store.snapshot(room)
+          io.to(roomId).emit('media:state', mediaState)
+        } catch {
+          // Room membership cleanup handles expired and closed rooms.
+        }
+      })
+    })
+  })
+}
+
+export function resetPlaybackMember(roomId: string, userId: string) {
+  playbackStateStore.clearReadiness(roomId, userId)
+}
+
+export function clearPlaybackRoom(roomId: string) {
+  playbackStateStore.removeRoom(roomId)
+}

@@ -1,10 +1,10 @@
 # Afterhours Architecture
 
-This document records the approved initial architecture. It defines system boundaries and contracts, not implemented behavior. Room operations, authentication integration, persistence, and realtime communication are planned work; they are not part of the current static Phase 0 application.
+This document records the approved architecture and distinguishes implemented behavior from remaining plans.
 
 ## Current implementation status (Phase 1)
 
-Room/auth scaffolding is now implemented in source: the browser restores/creates Supabase anonymous sessions; Socket.IO verifies access tokens through Supabase Auth; room RPCs are defined in the first migration; and room events, lobby and participant rendering are implemented. This is not yet verified against a configured Supabase project. Apply the migration and configure the environment values described in `DEVELOPMENT.md` before expecting the end-to-end workflow to work. Automated real-database, concurrent-join, and multi-browser tests are not yet present.
+Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, and local MP4/WebM synchronization are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback uses in-memory server state and has unit plus Socket.IO integration tests; actual cross-browser HTML video decoding/synchronization has not yet been verified in this environment.
 
 ## Approved technology
 
@@ -40,7 +40,7 @@ Room/auth scaffolding is now implemented in source: the browser restores/creates
 | Concern | Owner | Responsibility |
 |---|---|---|
 | User identity | Supabase Auth | Issues anonymous identities and signed JWTs. The server derives the user ID from a validated JWT; it does not trust a client-supplied user ID. |
-| Persistent room data | PostgreSQL | Stores room metadata and recovery snapshots. Persistence policy and schema remain to be decided. |
+| Persistent room data | PostgreSQL | Stores room metadata and member leases through privileged RPCs. PostgreSQL remains the designated recovery-snapshot owner, but local playback snapshots are not implemented in this phase. |
 | Live connections and presence | Socket.IO server | Tracks connected sockets and online participants. Presence is live connection state, not durable identity or room metadata. |
 | Host authorization and accepted commands | Node.js server | Verifies permissions and validates commands before changing canonical state. |
 | Canonical live playback state | Node.js process | Holds the authoritative in-memory state while the process is running and assigns revisions/server timestamps to accepted changes. |
@@ -52,20 +52,20 @@ Room/auth scaffolding is now implemented in source: the browser restores/creates
 Keep three representations distinct:
 
 1. **Authoritative live state:** Node process memory; used to validate and serialize live room commands.
-2. **Recovery snapshot:** PostgreSQL; persistent room metadata and a playback/state snapshot for recovery. Snapshot frequency, transaction boundary, expiration, and recovery guarantees are unresolved.
+2. **Persistent recovery snapshot:** PostgreSQL is the approved owner for room recovery snapshots. The current implementation persists room metadata and membership leases only; local media metadata, readiness, and playback snapshots are not written in this phase.
 3. **Rendered client state:** UI projection received from server events and snapshots. It is never authoritative for permissions, capacity, or accepted playback commands.
 
 ### Lifecycle cases
 
-The following cases are requirements, while policy details not approved yet remain open:
+Current lifecycle behavior:
 
-- **Participant disconnects:** Socket.IO connection/presence changes. Whether membership is retained, how long reconnect grace lasts, and when a participant slot is released are unresolved.
-- **Host disconnects:** The host connection is no longer present. Host transfer, grace period, and whether playback continues unchanged are unresolved. Server authorization remains mandatory for all commands.
-- **Backend restarts:** In-memory live state is lost. PostgreSQL snapshots are the planned recovery source. Snapshot write cadence, stale-snapshot handling, room availability during restart, and whether a room resumes or expires need decisions.
-- **Late participant joins:** The server must provide enough current room/playback state for the client to render and synchronize. Exact join handshake/event shape and treatment of unavailable local media are unresolved.
-- **Two simultaneous join attempts:** The three-person cap must be enforced atomically by trusted server-side logic. The mechanism for serializing joins and which requester is rejected on a full room are unresolved.
+- **Participant disconnects:** A 20-second database membership grace applies; the server removes that user's media readiness when their last Socket.IO connection drops. A returning client re-joins and re-reports readiness if its local `File` object still exists.
+- **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. The media/playback state stays in Node memory; an absent host cannot issue commands. A host returning after a full refresh must select its local file again.
+- **Backend restarts:** Room records remain in PostgreSQL, but in-memory media metadata, readiness and playback state are lost. Participants must select media again; no playback snapshot restoration exists yet.
+- **Late participant joins:** After joining, the client requests `playback:sync`; the server returns media metadata/readiness and the canonical playback state. The late participant must choose and match a local copy before playback is applied.
+- **Two simultaneous join attempts:** PostgreSQL `join_room` locks the room and enforces the three-person capacity atomically.
 
-Room lifecycle decisions must define room expiration, abandoned-room cleanup, host departure, reconnect semantics, and snapshot retention before implementation.
+Rooms expire after 12 hours. Membership leases renew periodically; further cleanup/retention policy remains a deployment concern.
 
 ## Security model
 
@@ -80,34 +80,35 @@ Room lifecycle decisions must define room expiration, abandoned-room cleanup, ho
 - Store secrets in backend hosting environment configuration and Supabase secret management. Never commit credentials, expose server secrets to Vite/browser code, or log JWTs and invite credentials.
 - PostgreSQL access should be restricted through RLS and explicit policies for exposed tables. Server-side database access uses least privilege. Supabase service-role credentials bypass RLS and must be treated as privileged secrets, used only in trusted server environments if their use is approved and required. Never place them in frontend code.
 
-## Initial Socket.IO event contract
+## Implemented Socket.IO event contract
 
-These names and fields describe the proposed initial wire contract. Schemas, bounds, acknowledgements, error codes, retry/idempotency behavior, and protocol versioning must be finalized in `packages/contracts` before implementation. All events are scoped to the authenticated connection and a room; room identity is validated and authorization is server-side.
+All events use the authenticated Socket.IO connection and validate room/payload data using schemas from `packages/contracts`. Room membership is checked against the authenticated socket's joined room. The backend derives user IDs from its verified Supabase token; playback commands additionally load the current PostgreSQL room snapshot to verify the host.
 
 ### Client to server
 
-| Event | Responsibility and expected fields | Validation and acknowledgement |
+| Event | Payload and behavior | Authorization/result |
 |---|---|---|
-| `room:create` | Request room creation; `{ requestId }`. User identity comes from the validated JWT. | Validate request ID and connection identity. Ack with `{ ok, roomId, revision, state, serverTimestamp }` or a typed error. |
-| `room:join` | Join an existing invited room; `{ requestId, roomId, inviteToken? }`. `inviteToken` is optional only if UUID invitation itself is the approved bearer credential. | Validate UUID and invite credential; atomically enforce capacity and membership uniqueness. Ack with `{ ok, roomId, participants, playback, revision, serverTimestamp }` or typed error. Invite-token policy remains unresolved. |
-| `room:leave` | Leave room; `{ requestId, roomId }`. | Validate membership. Ack with `{ ok }` or typed error. Disconnect cleanup and explicit leave semantics need alignment. |
-| `playback:command` | Request a host command; `{ requestId, roomId, command, media?, positionSeconds?, expectedRevision }`. `command` is one of `load`, `play`, `pause`, `seek`. | Validate command-specific fields, limits, revision, membership, and host authority. Ack only after acceptance with `{ ok, revision, serverTimestamp, playback }`; otherwise typed error. |
-| `chat:send` | Send ephemeral text; `{ requestId, roomId, messageId, text }`. | Validate membership, text length/content handling, identifier, and rate limit. Ack with `{ ok, messageId, serverTimestamp }` or typed error. Timestamp and sender ID are server-derived. |
+| `room:create` | `{ username }` | Creates the room and initial membership; acknowledgement returns the authoritative room snapshot. |
+| `room:join` | `{ roomId, username }` | Atomic capacity/membership check; acknowledgement returns the room snapshot. |
+| `room:leave` | `{ roomId }` | Releases membership; acknowledgement returns the resulting room snapshot. |
+| `room:sync` | `{ roomId }` | Renews membership and returns current room snapshot. |
+| `media:select` | `{ roomId, media: { filename, sizeBytes, mimeType, durationSeconds, fingerprint } }` | Host only. Server generates `mediaId`, resets readiness and playback to paused at zero, then acknowledges the accepted state. |
+| `media:ready` | `{ roomId, mediaId, status }`, status `checking`, `ready`, `mismatch`, or `unsupported` | Any room member can report only their own authenticated user's status. A stale media ID is rejected. |
+| `playback:command` | `{ roomId, mediaId, expectedRevision, action, positionSeconds }`, action `play`, `pause`, or `seek` | Host only, and host readiness is required. Server rejects stale media/revisions, clamps position to duration, increments revision and broadcasts accepted canonical state. |
+| `playback:sync` | `{ roomId, clientSentAt }` | Any room member. Server emits current media/readiness and playback state with a server timestamp for client clock-offset estimation. |
 
 ### Server to client
 
-| Event | Responsibility and expected fields | Client handling |
-|---|---|---|
-| `room:state` | Deliver current room snapshot; `{ roomId, revision, serverTimestamp, playback, participants }`. | Validate schema and room scope; replace rendered state only if revision is current/newer. |
-| `room:participant-joined` | Announce participant presence; `{ roomId, participant, revision, serverTimestamp }`. | Validate and apply idempotently; do not infer authorization from presentation data. |
-| `room:participant-left` | Announce presence removal; `{ roomId, userId, revision, serverTimestamp }`. | Validate and apply idempotently. Disconnect/leave reason exposure remains undecided. |
-| `playback:state` | Broadcast an accepted canonical playback change; `{ roomId, revision, serverTimestamp, playback }`. | Ignore stale revisions; use server timestamp/revision to reconcile local playback. |
-| `chat:message` | Deliver ephemeral room message; `{ roomId, messageId, userId, text, serverTimestamp }`. | Render as text, validate room scope, deduplicate by message ID. |
-| `room:error` | Report asynchronous room-scoped failure; `{ roomId?, requestId?, code, message }`. | Treat code as stable machine-readable result and message as safe display text; exact codes remain to be specified. |
+| Event | Purpose |
+|---|---|
+| `room:created`, `room:joined`, `room:state`, `room:presence` | Authoritative room membership and presence snapshots. |
+| `media:state` | Current selected media plus per-participant readiness. Media content and local paths are never included. |
+| `media:participant-ready` | A participant readiness change, identified by server-derived user ID. |
+| `playback:state` | Accepted canonical state: `{ roomId, mediaId, positionSeconds, isPlaying, revision, updatedAt }`. `updatedAt` is a server epoch timestamp. |
+| `playback:sync-response` | Includes echoed `clientSentAt`, `serverTime`, media state and canonical playback state. |
+| `room:error` | Safe error code/message for an asynchronous room or playback failure. |
 
-### Playback state fields
-
-The canonical playback payload should include `{ mediaType, mediaId, positionSeconds, status, revision, serverTimestamp }`; `status` distinguishes at least playing and paused, with further buffering/ended/error semantics to be defined. Accepted changes receive a monotonically increasing per-room revision and server-generated timestamp. Clients cannot assign either value. The command revision precondition and conflict response policy need to be finalized before implementation.
+The client ignores non-increasing playback revisions. It estimates server-clock offset from request send/response receive timestamps, projects the expected position from `updatedAt`, tolerates drift up to 0.25 seconds, adjusts playback rate for moderate drift, and seeks when drift is at least 1.25 seconds. Periodic sync runs every five seconds and on visibility restoration/rejoin.
 
 ## Monorepo layout
 
@@ -128,10 +129,10 @@ npm workspaces provide one repository-level dependency graph, consistent scripts
 ## Open decisions
 
 - Backend hosting provider, deployment region, health-check path, and scaling plan.
-- Reconnect grace period, membership slot release, host transfer, and empty-room behavior.
-- Snapshot write cadence, recovery guarantees, room expiration, and cleanup policy.
+- How media/playback should be recovered or reset after a backend restart; current state is intentionally memory-only.
+- Room cleanup scheduling for records that expire without another room operation.
 - Exact invitation-token model and revocation behavior.
 - Rate-limit values and enforcement storage.
-- Event error codes, payload bounds, command idempotency, revision conflicts, and protocol versioning.
+- Protocol versioning and command idempotency across duplicate user clicks.
 - Whether durable room settings beyond minimal metadata are needed.
 - Detailed RLS policies and whether trusted server access ever requires a service-role credential.

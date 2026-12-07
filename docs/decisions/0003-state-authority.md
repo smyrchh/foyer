@@ -28,3 +28,6 @@ Reconsider if measured availability, room scale, or synchronization requirements
 
 ## Unresolved policies
 Reconnect grace, host transfer, command conflict handling, snapshot cadence, recovery of stale snapshots, room availability during restart, and exact late-join handshake remain undecided.
+
+## Current implementation note
+Local playback metadata, readiness, and playback state currently live only in Node.js memory. The approved PostgreSQL recovery-snapshot owner is not yet used for playback; a backend restart therefore clears the current media session.
