@@ -1,0 +1,127 @@
+import { createPortal } from 'react-dom'
+import { useState, type RefObject } from 'react'
+import { Play, Pause, Volume2, VolumeX } from 'lucide-react'
+
+export function timeLabel(seconds: number) {
+  const n = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
+  return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0')
+}
+export function TransportControls({
+  playing,
+  onToggle,
+  disabled = false,
+}: {
+  playing: boolean
+  onToggle: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      className="transport"
+      aria-label={playing ? 'Pause playback' : 'Play playback'}
+      onClick={onToggle}
+      disabled={disabled}
+    >
+      {playing ? <Pause /> : <Play />}
+    </button>
+  )
+}
+export function MediaTimeline({
+  position,
+  duration,
+  onSeek,
+  disabled = false,
+}: {
+  position: number
+  duration: number
+  onSeek: (n: number) => void
+  disabled?: boolean
+}) {
+  const [draft, setDraft] = useState<number | null>(null)
+  const current = draft ?? Math.min(duration, position)
+  return (
+    <label className="media-timeline">
+      <span>{timeLabel(current)}</span>
+      <input
+        type="range"
+        aria-label="Seek playback"
+        aria-valuetext={timeLabel(current)}
+        min={0}
+        max={duration || 1}
+        step={0.1}
+        disabled={disabled || !duration}
+        value={current}
+        onChange={(e) => setDraft(e.target.valueAsNumber)}
+        onPointerUp={(e) => {
+          onSeek(e.currentTarget.valueAsNumber)
+          setDraft(null)
+        }}
+        onPointerCancel={() => setDraft(null)}
+        onBlur={() => setDraft(null)}
+        onKeyUp={(e) => {
+          if (draft !== null) {
+            onSeek(e.currentTarget.valueAsNumber)
+            setDraft(null)
+          }
+        }}
+      />
+      <span>−{timeLabel(duration - current)}</span>
+    </label>
+  )
+}
+export function VolumeControl({
+  element,
+}: {
+  element: RefObject<HTMLMediaElement>
+}) {
+  const [value, setValue] = useState(element.current?.volume ?? 1)
+  const [muted, setMuted] = useState(element.current?.muted ?? false)
+  return (
+    <div className="volume-control">
+      <button
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        onClick={() => {
+          if (element.current) {
+            element.current.muted = !muted
+            setMuted(!muted)
+          }
+        }}
+      >
+        {muted || !value ? <VolumeX /> : <Volume2 />}
+      </button>
+      <input
+        aria-label="Local volume"
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={muted ? 0 : value}
+        onChange={(e) => {
+          const v = e.target.valueAsNumber
+          if (element.current) {
+            element.current.volume = v
+            element.current.muted = false
+          }
+          setValue(v)
+          setMuted(false)
+        }}
+      />
+    </div>
+  )
+}
+
+export function MediaPlayerShell({
+  children,
+  outlet,
+  ...props
+}: React.ComponentProps<'section'> & { outlet?: HTMLElement | null }) {
+  const panel = <section {...props}>{children}</section>
+  return outlet ? createPortal(panel, outlet) : panel
+}
+export function SyncIndicator({ children }: { children: React.ReactNode }) {
+  return (
+    <span role="status" className="sync-indicator">
+      {children}
+    </span>
+  )
+}

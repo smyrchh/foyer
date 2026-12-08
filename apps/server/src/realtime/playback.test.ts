@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Server } from 'socket.io'
 import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client'
 import type { RoomSnapshot } from '@afterhours/contracts'
+import {registerMusicEvents} from './music.js'
+import {MusicStore} from '../services/music-state.js'
+import type {FeatureAck,MusicState,PlaybackSyncResponse} from '@afterhours/contracts'
 import { registerPlaybackEvents } from './playback.js'
 import { PlaybackStateStore } from '../services/playback-state.js'
 
@@ -41,6 +44,7 @@ async function startServer(): Promise<TestContext> {
     socket.data.userId = String(socket.handshake.auth.userId)
     next()
   })
+  registerMusicEvents(io,async()=>currentRoom,new MusicStore())
   registerPlaybackEvents(io, async () => currentRoom, new PlaybackStateStore())
   io.on('connection', (socket) => {
     if (socket.handshake.auth.joinRoom === false) return
@@ -186,4 +190,28 @@ describe('Socket.IO playback event integration', () => {
       roomId, mediaId: '6ba7b811-9dad-11d1-80b4-00c04fd430c8', expectedRevision: 0, action: 'pause', positionSeconds: 1,
     })).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
   })
+})
+
+it('shares peer queue changes, rejects concurrent edits and restores the queue independently of video',async()=>{
+  const ctx=await startServer()
+  const a=await client(ctx,'host-user'), b=await client(ctx,'viewer-user')
+  async function sync(s:ClientSocket){
+    const reply=await ack<FeatureAck<{state:MusicState}>>(s,'music:sync',{roomId})
+    if(!reply.ok)throw new Error(reply.error.message)
+    return reply.value.state
+  }
+  const initial=await sync(a)
+  const request={roomId,serverSessionId:initial.serverSessionId,revision:0,
+    action:{type:'add',tracks:[{title:'Song',album:'',artist:'',duration:3,fingerprint:'a'.repeat(64)}]}}
+  const replies=await Promise.all([a,b].map(s=>ack<FeatureAck<null>>(s,'music:command',request)))
+  expect(replies.filter(r=>r.ok)).toHaveLength(1)
+  expect((await ack<FeatureAck<null>>(b,'music:command',{...request,revision:1,bytes:'forbidden'})).ok).toBe(false)
+  b.disconnect()
+  const rejoined=await client(ctx,'viewer-user')
+  expect((await sync(rejoined)).queue).toHaveLength(1)
+  const outsider=await client(ctx,'not-a-member')
+  expect((await ack<FeatureAck<null>>(outsider,'music:sync',{roomId})).ok).toBe(false)
+  const snapshot=nextEvent<PlaybackSyncResponse>(a,'playback:sync-response')
+  a.emit('playback:sync',{roomId,clientSentAt:Date.now()})
+  expect(await snapshot).toMatchObject({playback:{revision:0,mediaId:null},subtitleState:{subtitle:null}})
 })

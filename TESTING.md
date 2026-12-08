@@ -2,7 +2,7 @@
 
 Run `npm run test` for workspace Vitest suites. The web suite tests file capability checks, sampled fingerprints, media matching, subtitle SRT/VTT parsing, conversion, invalid timestamps, cue ordering, offsets, file matching and Blob URL cleanup, server clock offset, drift correction, revision rejection and room entry. The server suite tests in-memory state transitions and a local Socket.IO server for host readiness, media/subtitle selection, invalid payloads, host authorization, participant readiness, stale subtitle revisions and late-join synchronization. Contracts tests validate room, media, playback and subtitle payloads. The health endpoint test uses Supertest.
 
-These are automated unit and Socket.IO protocol tests. They do not decode real video files or prove cross-browser playback timing. Browser automation is unavailable in the current environment, so use this manual check before release:
+These are automated unit and Socket.IO protocol tests. They do not decode real video files or prove cross-browser playback timing. Use this manual check before release:
 
 1. Start Supabase-backed local development with `npm run dev` and open the site in two independent browser profiles (a third profile can test late joining).
 2. In profile one, enter a name, create a room and choose a browser-playable MP4 or WebM file.
@@ -16,3 +16,21 @@ These are automated unit and Socket.IO protocol tests. They do not decode real v
 10. Play, pause and seek while captions are enabled. Adjust the subtitle offset locally, turn captions off and back on, then replace/remove the host subtitle track.
 
 Real Supabase room creation still requires the configured project/migration and anonymous sign-ins. Socket.IO playback/subtitle integration tests use an in-memory room snapshot and do not claim real Supabase, video decoding or native browser caption rendering. The subtitle component test verifies URL lifecycle with a mocked browser URL implementation; it is not an actual rendering test.
+
+## Two-browser media acceptance
+
+Use local development with a non-production Supabase project and two independent browser profiles. Keep the Network panel open in both. Use short files so track endings are easy to observe.
+
+1. Create a room as A and join as B. Open **Listen**. As B, add two short audio files, including one tagged track with cover art. Verify metadata, queue order and missing-file status in A. Match a wrong copy, then match the same files under different names. Matching must not duplicate queue entries. Verify the artwork appears only after supplying the local file.
+2. Play from B, seek from A, and check both clocks. Adjust volume and mute on one device. Navigate to Watch, then home, then back via the mini-player. Audio should continue. If the browser blocks autoplay, use the local play control. Enable the visualizer after a gesture.
+3. Test move up/down, remove the active entry, select, previous/next, shuffle, and repeat off/one/all. Seek near the end with both devices ready. Verify exactly one advance or repeat. Attempt simultaneous edits from the same revision and verify the clients converge. Retry the rejected action.
+4. On Watch, choose matching videos, load matching local SRT or VTT files, and test playback, seek, caption offset, color, contrast and size. Check keyboard focus, small-screen controls, cinema, fullscreen and PiP where supported. Try an unsupported codec. Music queue changes should preserve video position and subtitles.
+5. Introduce drift during uninterrupted video playback (e.g. advance one local video element by four seconds using DevTools). Observe correction at the next five-second sync without touching the host controls. Disconnect a profile briefly, reconnect and check readiness, authority and resynchronization.
+6. Refresh B. The queue should return but its local matching files must be selected again. Restart the **local** Node server with both browsers open. Room membership should recover while both media sessions reset. Select new media, play and confirm commands work from the new revision. Explicitly leave and confirm audio stops and the mini-player disappears.
+7. Inspect socket messages during file selection and playback. Expect metadata, IDs, readiness, commands and timestamps. Check that file contents, covers, subtitle text and Blob URLs stay local.
+
+## Verification on the media feature branch
+
+Two isolated headless Chrome contexts used the application with local identity and room fixtures and the real Socket.IO media handlers. A tagged MP3 with embedded PNG cover played in both contexts. The mini-player retained the same playing audio element on navigation and the second browser followed a pause. In a WebM test, advancing one local decoder by four seconds was corrected at the next unchanged-revision sync. Both native text tracks reported the matching SRT cue active. Restarting the fixture Node process cleared the old video and music queue in both browsers, and a new track was accepted. The listening page fit a 390-pixel viewport. The smoke test enabled autoplay in Chrome. Real Supabase leases, default autoplay restrictions, other browser engines, PiP and device-specific codecs still need manual acceptance.
+
+The final workspace checks used Node 22.23.4. Type checking and lint passed. Vitest passed 48 tests (24 web, 20 server, 4 contracts). The production build passed with temporary HTTPS fixture URLs and a build-only public key. Vite reported a main JavaScript chunk of about 586 kB before gzip. Use production environment values when building deployable assets.

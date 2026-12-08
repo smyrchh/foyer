@@ -302,7 +302,7 @@
   border: 0;
 }
 video::cue {
-  color: #fff;
+  color: var(--subtitle-color, #fff);
   background-color: var(--subtitle-background, rgba(0, 0, 0, 0.78));
   font-size: var(--subtitle-font-size, 1.25em);
   text-shadow: var(--subtitle-shadow, 0 1px 2px #000);
@@ -543,5 +543,99 @@ video::cue {
   }
   .subtitle-offset {
     flex-wrap: wrap;
+  }
+}
+
+.film-shell {
+  position: relative;
+  background: #080709;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #ffffff24;
+}
+.film-shell .video-stage {
+  border: 0;
+  border-radius: 0;
+}
+.film-shell .player-controls {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 0;
+  padding: 12px 16px;
+  background: #151118;
+  transition: opacity 0.2s;
+}
+.film-shell .player-buttons {
+  min-width: 0;
+}
+.film-shell .media-timeline {
+  flex: 1;
+}
+.screen-controls {
+  gap: 3px;
+}
+.controls-asleep:not(:focus-within):not(:hover) .player-controls {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .controls-asleep:not(:has(.player-controls :focus-visible)) .player-controls {
+    opacity: 0;
+  }
+  .controls-asleep .player-controls:hover {
+    opacity: 1;
+  }
+}
+.film-shell.cinema,
+.film-shell:fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+}
+.film-shell.cinema .video-stage,
+.film-shell:fullscreen .video-stage {
+  flex: 1;
+  min-height: 0;
+}
+.film-shell.cinema video,
+.film-shell:fullscreen video {
+  max-height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.caption-settings {
+  border-top: 1px solid #ffffff20;
+  padding: 13px 0;
+}
+.caption-settings summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.caption-settings[open] summary {
+  margin-bottom: 14px;
+}
+@media (max-width: 660px) {
+  .film-shell .player-controls {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .film-shell .media-timeline {
+    min-width: 65%;
+  }
+  .film-shell .screen-controls {
+    margin-left: auto;
+  }
+  .film-shell .screen-controls button {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .film-shell .player-controls {
+    transition: none;
   }
 }

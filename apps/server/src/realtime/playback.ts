@@ -228,8 +228,6 @@ export function registerPlaybackEvents(
           subtitleState: subtitleStateStore.snapshot(room),
         }
         socket.emit('playback:sync-response', response)
-        socket.emit('media:state', response.mediaState)
-        socket.emit('playback:state', response.playback)
       } catch (error) {
         socket.emit('room:error', publicError(error))
       }

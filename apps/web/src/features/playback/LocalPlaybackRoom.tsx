@@ -5,7 +5,14 @@ import {
   useState,
   type SyntheticEvent,
 } from 'react'
-import { Check, Film, Play, Pause, Upload } from 'lucide-react'
+import {
+  Check,
+  Film,
+  Upload,
+  Maximize,
+  PictureInPicture2,
+  PanelsTopLeft,
+} from 'lucide-react'
 import type {
   FeatureAck,
   LocalMediaMetadata,
@@ -19,12 +26,19 @@ import type {
 } from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import './playback.css'
+import {
+  MediaTimeline,
+  MediaPlayerShell,
+  SyncIndicator,
+  TransportControls,
+  VolumeControl,
+} from '../../components/media/Controls'
 import { createFileMetadata, mediaMatches, supportedVideoMime } from './media'
 import {
   driftCorrection,
   estimateServerOffset,
   expectedPosition,
-  isNewerRevision,
+  snapshotDisposition,
 } from './synchronization'
 import SubtitleControls from './SubtitleControls'
 
@@ -145,6 +159,33 @@ export default function LocalPlaybackRoom({
     [],
   )
   const videoRef = useRef<HTMLVideoElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  const [cinema, setCinema] = useState(false)
+  const [awake, setAwake] = useState(true)
+  const hideTimer = useRef<number>()
+  function wake() {
+    setAwake(true)
+    window.clearTimeout(hideTimer.current)
+    hideTimer.current = window.setTimeout(() => setAwake(false), 2800)
+  }
+  useEffect(() => () => window.clearTimeout(hideTimer.current), [])
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await shell.current?.requestFullscreen()
+    } catch {
+      setError('Fullscreen is unavailable in this browser.')
+    }
+  }
+  async function pictureInPicture() {
+    try {
+      if (document.pictureInPictureElement)
+        await document.exitPictureInPicture()
+      else await videoRef.current?.requestPictureInPicture()
+    } catch {
+      setError('Picture-in-picture is unavailable for this video.')
+    }
+  }
   const inputRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<File | null>(null)
   const objectUrlRef = useRef<string | null>(null)
@@ -153,7 +194,7 @@ export default function LocalPlaybackRoom({
   const mediaStateRef = useRef<MediaState | null>(null)
   const playbackRef = useRef<PlaybackState | null>(null)
   const clockOffsetRef = useRef(0)
-  const lastRevisionRef = useRef(-1)
+  const retiredSessions = useRef(new Set<string | undefined>())
   const remoteApplyRef = useRef(false)
   const lastReportedRef = useRef('')
   const playerCanPlayRef = useRef(false)
@@ -190,73 +231,93 @@ export default function LocalPlaybackRoom({
     [],
   )
 
+  const reconcilePlayback = useCallback((next: PlaybackState) => {
+    const video = videoRef.current
+    const media = mediaStateRef.current?.media
+    if (
+      !video ||
+      !media ||
+      next.mediaId !== media.mediaId ||
+      localStatusRef.current !== 'ready'
+    )
+      return
+
+    const expected = Math.min(
+      media.durationSeconds,
+      Number.isFinite(video.duration) ? video.duration : media.durationSeconds,
+      expectedPosition(next, Date.now() + clockOffsetRef.current),
+    )
+    const correction = driftCorrection(video.currentTime, expected)
+    remoteApplyRef.current = true
+    if (
+      correction.kind === 'seek' ||
+      (!next.isPlaying && correction.kind === 'rate')
+    )
+      video.currentTime = expected
+    if (correction.kind === 'rate' && next.isPlaying) {
+      video.playbackRate = correction.playbackRate
+      window.setTimeout(() => {
+        if (video.isConnected) video.playbackRate = 1
+      }, 3000)
+    } else {
+      video.playbackRate = 1
+    }
+    if (next.isPlaying) {
+      void video.play().then(
+        () => setAutoplayBlocked(false),
+        () => setAutoplayBlocked(true),
+      )
+    } else {
+      video.pause()
+      setAutoplayBlocked(false)
+    }
+    queueMicrotask(() => {
+      remoteApplyRef.current = false
+    })
+  }, [])
+
   const applyRemotePlayback = useCallback(
-    (next: PlaybackState) => {
+    (next: PlaybackState, periodic = false) => {
       if (
         next.roomId !== roomId ||
-        !isNewerRevision(lastRevisionRef.current, next.revision)
+        retiredSessions.current.has(next.serverSessionId)
       )
-        return
-      lastRevisionRef.current = next.revision
-      playbackRef.current = next
-      setPlayback(next)
-      const video = videoRef.current
-      const media = mediaStateRef.current?.media
-      if (
-        !video ||
-        !media ||
-        next.mediaId !== media.mediaId ||
-        localStatusRef.current !== 'ready'
-      )
-        return
-
-      const expected = Math.min(
-        media.durationSeconds,
-        Number.isFinite(video.duration)
-          ? video.duration
-          : media.durationSeconds,
-        expectedPosition(next, Date.now() + clockOffsetRef.current),
-      )
-      const correction = driftCorrection(video.currentTime, expected)
-      remoteApplyRef.current = true
-      if (
-        correction.kind === 'seek' ||
-        (!next.isPlaying && correction.kind === 'rate')
-      )
-        video.currentTime = expected
-      if (correction.kind === 'rate' && next.isPlaying) {
-        video.playbackRate = correction.playbackRate
-        window.setTimeout(() => {
-          if (video.isConnected) video.playbackRate = 1
-        }, 3000)
-      } else {
-        video.playbackRate = 1
-      }
-      if (next.isPlaying) {
-        void video.play().then(
-          () => setAutoplayBlocked(false),
-          () => setAutoplayBlocked(true),
-        )
-      } else {
-        video.pause()
+        return false
+      const current = playbackRef.current
+      const disposition = snapshotDisposition(current, next)
+      if (disposition === 'ignore') return false
+      if (disposition === 'restart') {
+        retiredSessions.current.add(current?.serverSessionId)
+        videoRef.current?.pause()
+        if (codecTimeoutRef.current !== null)
+          window.clearTimeout(codecTimeoutRef.current)
+        objectUrlRef.current = null
         setAutoplayBlocked(false)
+        setPlayerStatus('idle')
+        fileRef.current = null
+        localMetadataRef.current = null
+        localStatusRef.current = 'waiting'
+        setLocalMetadata(null)
+        setLocalStatus('waiting')
+        setFile(null)
+        setObjectUrl(null)
+        setCurrentTime(0)
+        setError('The room server restarted. Choose your local video again.')
       }
-      queueMicrotask(() => {
-        remoteApplyRef.current = false
-      })
+      if (disposition !== 'reconcile') {
+        playbackRef.current = next
+        setPlayback(next)
+      }
+      if (periodic || disposition !== 'reconcile')
+        reconcilePlayback(playbackRef.current!)
+      return true
     },
-    [roomId],
+    [roomId, reconcilePlayback],
   )
 
   const applyCurrentPlayback = useCallback(() => {
-    const current = playbackRef.current
-    if (!current) return
-    lastRevisionRef.current = Math.min(
-      lastRevisionRef.current,
-      current.revision - 1,
-    )
-    applyRemotePlayback(current)
-  }, [applyRemotePlayback])
+    if (playbackRef.current) reconcilePlayback(playbackRef.current)
+  }, [reconcilePlayback])
 
   const reconcileLocalFile = useCallback(
     (state: MediaState | null, force = false) => {
@@ -296,6 +357,7 @@ export default function LocalPlaybackRoom({
       if (next.roomId !== roomId) return
       const oldMediaId = mediaStateRef.current?.media?.mediaId
       if (oldMediaId && next.media?.mediaId !== oldMediaId) {
+        videoRef.current?.pause()
         localStatusRef.current = localMetadataRef.current
           ? 'checking'
           : 'waiting'
@@ -308,16 +370,20 @@ export default function LocalPlaybackRoom({
     const onPlaybackState = (next: PlaybackState) => applyRemotePlayback(next)
     const onSyncResponse = (response: PlaybackSyncResponse) => {
       if (response.roomId !== roomId) return
+      if (
+        retiredSessions.current.has(response.playback.serverSessionId) ||
+        snapshotDisposition(playbackRef.current, response.playback) === 'ignore'
+      )
+        return
       const receivedAt = Date.now()
       clockOffsetRef.current = estimateServerOffset(
         response.clientSentAt,
         response.serverTime,
         receivedAt,
       )
-      mediaStateRef.current = response.mediaState
-      setMediaState(response.mediaState)
+      onMediaState(response.mediaState)
+      applyRemotePlayback(response.playback, true)
       reconcileLocalFile(response.mediaState)
-      applyRemotePlayback(response.playback)
     }
     const onReadiness = (readiness: {
       roomId: string
@@ -347,6 +413,7 @@ export default function LocalPlaybackRoom({
         socket.emit('playback:sync', { roomId, clientSentAt: Date.now() })
     }
     const onDisconnect = () => {
+      videoRef.current?.pause()
       lastReportedRef.current = ''
       if (localMetadataRef.current) {
         localStatusRef.current = 'checking'
@@ -362,6 +429,7 @@ export default function LocalPlaybackRoom({
     socket.on('disconnect', onDisconnect)
 
     const sync = () =>
+      socket.connected &&
       socket.emit('playback:sync', { roomId, clientSentAt: Date.now() })
     sync()
     const interval = window.setInterval(sync, 5000)
@@ -477,20 +545,20 @@ export default function LocalPlaybackRoom({
         setLocalStatus('checking')
         localStatusRef.current = 'checking'
         const result = await selectMedia(socket, { roomId, media: metadata })
+        if (fileRef.current !== selected || objectUrlRef.current !== url) return
         if (!result.ok) {
           setError(result.error.message)
           return
         }
         mediaStateRef.current = result.value.mediaState
         setMediaState(result.value.mediaState)
-        playbackRef.current = result.value.playback
-        setPlayback(result.value.playback)
-        lastRevisionRef.current = result.value.playback.revision
+        applyRemotePlayback(result.value.playback)
         const readiness = await setMediaReadiness(socket, {
           roomId,
           mediaId: result.value.mediaState.media!.mediaId,
           status: 'ready',
         })
+        if (fileRef.current !== selected || objectUrlRef.current !== url) return
         if (!readiness.ok) {
           setError(readiness.error.message)
           return
@@ -506,7 +574,8 @@ export default function LocalPlaybackRoom({
         reconcileLocalFile(mediaStateRef.current)
       }
     } finally {
-      preparingSelectionRef.current = null
+      if (preparingSelectionRef.current === url)
+        preparingSelectionRef.current = null
     }
   }
 
@@ -587,8 +656,10 @@ export default function LocalPlaybackRoom({
           ),
       )
     })
-    if (!result.ok) setError(result.error.message)
-    else applyRemotePlayback(result.value)
+    if (!result.ok) {
+      setError(result.error.message)
+      applyCurrentPlayback()
+    } else applyRemotePlayback(result.value)
   }
 
   function togglePlayback() {
@@ -605,7 +676,14 @@ export default function LocalPlaybackRoom({
     const video = videoRef.current
     const state = playbackRef.current
     const media = mediaStateRef.current?.media
-    if (!video || !state || !media || state.mediaId !== media.mediaId) return
+    if (
+      !video ||
+      !state?.isPlaying ||
+      !media ||
+      localStatusRef.current !== 'ready' ||
+      state.mediaId !== media.mediaId
+    )
+      return
     video.currentTime = Math.min(
       media.durationSeconds,
       Number.isFinite(video.duration) ? video.duration : media.durationSeconds,
@@ -625,7 +703,10 @@ export default function LocalPlaybackRoom({
     localMetadata?.durationSeconds ?? currentMedia?.durationSeconds ?? 0
 
   return (
-    <section className="watch-room" aria-label="Local video watch room">
+    <MediaPlayerShell
+      className="watch-room"
+      aria-label="Local video watch room"
+    >
       <div className="watch-heading">
         <div>
           <p className="eyebrow">THE WATCH ROOM</p>
@@ -641,183 +722,252 @@ export default function LocalPlaybackRoom({
       </div>
 
       <div
-        className={`video-stage${dragging ? ' is-dragging' : ''}${!objectUrl ? ' is-empty' : ''}`}
-        onDragOver={(event) => {
-          event.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault()
-          setDragging(false)
-          chooseFile(event.dataTransfer.files[0])
+        ref={shell}
+        tabIndex={0}
+        role="group"
+        aria-label="Video player. Space to play or pause, arrows to seek, F for fullscreen."
+        className={`film-shell ${cinema ? 'cinema' : ''} ${!awake && playback?.isPlaying ? 'controls-asleep' : ''}`}
+        onPointerMove={wake}
+        onPointerDown={wake}
+        onFocus={wake}
+        onKeyDown={(e) => {
+          if (e.target !== shell.current || e.altKey || e.ctrlKey || e.metaKey)
+            return
+          wake()
+          if (e.key.toLowerCase() === 'f') {
+            e.preventDefault()
+            void fullscreen()
+          } else if (e.key === 'Escape') setCinema(false)
+          else if (readyToControl && e.key === ' ') {
+            e.preventDefault()
+            togglePlayback()
+          } else if (
+            readyToControl &&
+            ['ArrowLeft', 'ArrowRight'].includes(e.key)
+          ) {
+            e.preventDefault()
+            void sendPlaybackCommand(
+              'seek',
+              Math.max(
+                0,
+                Math.min(
+                  duration,
+                  currentTime + (e.key === 'ArrowLeft' ? -5 : 5),
+                ),
+              ),
+            )
+          }
         }}
       >
-        {objectUrl ? (
-          <video
-            ref={videoRef}
-            src={objectUrl}
-            playsInline
-            preload="metadata"
-            onLoadedMetadata={(event) => void onMetadataLoaded(event)}
-            onLoadStart={() => setPlayerStatus('loading')}
-            onCanPlay={() => {
-              if (codecTimeoutRef.current !== null)
-                window.clearTimeout(codecTimeoutRef.current)
-              codecTimeoutRef.current = null
-              playerCanPlayRef.current = true
-              setPlayerStatus('ready')
-              const metadata = localMetadataRef.current
-              const selected = fileRef.current
-              const url = objectUrlRef.current
-              if (metadata && selected && url)
-                void publishPreparedMedia(metadata, selected, url).catch(
-                  (cause) => {
-                    setError(
-                      cause instanceof Error
-                        ? cause.message
-                        : 'Could not prepare this video.',
-                    )
-                  },
-                )
-              if (!isHost) reconcileLocalFile(mediaStateRef.current, true)
-            }}
-            onWaiting={() => setPlayerStatus('waiting')}
-            onStalled={() => setPlayerStatus('stalled')}
-            onError={() => {
-              if (codecTimeoutRef.current !== null)
-                window.clearTimeout(codecTimeoutRef.current)
-              codecTimeoutRef.current = null
-              setPlayerStatus('error')
-              setLocalStatus('unsupported')
-              localStatusRef.current = 'unsupported'
-              setError(
-                'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
-              )
-              const media = mediaStateRef.current?.media
-              if (media)
-                void setMediaReadiness(socket, {
-                  roomId,
-                  mediaId: media.mediaId,
-                  status: 'unsupported',
-                })
-            }}
-            onTimeUpdate={(event) =>
-              setCurrentTime(event.currentTarget.currentTime)
-            }
-          >
-            {subtitleTrack && (
-              <track
-                key={subtitleTrack.src}
-                kind="subtitles"
-                src={subtitleTrack.src}
-                srcLang={subtitleTrack.language}
-                label={subtitleTrack.label}
-                default={subtitleTrack.enabled}
-                onLoad={(event) => {
-                  event.currentTarget.track.mode = subtitleTrack.enabled
-                    ? 'showing'
-                    : 'disabled'
-                }}
-              />
-            )}
-          </video>
-        ) : (
-          <div className="video-empty-state">
-            <span className="film-mark">
-              <Film size={27} />
-            </span>
-            <strong>
-              {currentMedia
-                ? 'Your copy is waiting'
-                : 'The room is ready when you are'}
-            </strong>
-            <span>
-              {currentMedia
-                ? 'Select the same video file as the host.'
-                : 'The host can choose a local MP4 or WebM video.'}
-            </span>
-            <button
-              className="button"
-              onClick={() => inputRef.current?.click()}
-            >
-              <Upload size={15} />
-              {isHost ? 'Choose a video' : 'Choose your copy'}
-            </button>
-          </div>
-        )}
-        {objectUrl &&
-          (playerStatus === 'loading' ||
-            playerStatus === 'waiting' ||
-            playerStatus === 'stalled') && (
-            <div className="player-status" role="status">
-              {playerStatus === 'loading'
-                ? 'Loading video…'
-                : playerStatus === 'stalled'
-                  ? 'Video is stalled while buffering…'
-                  : 'Buffering…'}
-            </div>
-          )}
-        <input
-          ref={inputRef}
-          className="visually-hidden"
-          type="file"
-          accept="video/mp4,video/webm,.mp4,.webm"
-          aria-label={
-            isHost ? 'Choose or replace local video' : 'Choose your local copy'
-          }
-          onChange={(event) => {
-            chooseFile(event.target.files?.[0])
-            event.currentTarget.value = ''
+        <div
+          className={`video-stage${dragging ? ' is-dragging' : ''}${!objectUrl ? ' is-empty' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault()
+            setDragging(true)
           }}
-        />
-      </div>
-
-      <div className="player-controls">
-        <div className="player-buttons">
-          {isHost ? (
-            <button
-              className="player-icon-button"
-              disabled={!readyToControl}
-              onClick={togglePlayback}
-              aria-label={
-                playback?.isPlaying
-                  ? 'Pause video for everyone'
-                  : 'Play video for everyone'
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault()
+            setDragging(false)
+            chooseFile(event.dataTransfer.files[0])
+          }}
+        >
+          {objectUrl ? (
+            <video
+              ref={videoRef}
+              src={objectUrl}
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={(event) => void onMetadataLoaded(event)}
+              onLoadStart={() => setPlayerStatus('loading')}
+              onCanPlay={() => {
+                if (codecTimeoutRef.current !== null)
+                  window.clearTimeout(codecTimeoutRef.current)
+                codecTimeoutRef.current = null
+                playerCanPlayRef.current = true
+                setPlayerStatus('ready')
+                const metadata = localMetadataRef.current
+                const selected = fileRef.current
+                const url = objectUrlRef.current
+                if (metadata && selected && url)
+                  void publishPreparedMedia(metadata, selected, url).catch(
+                    (cause) => {
+                      setError(
+                        cause instanceof Error
+                          ? cause.message
+                          : 'Could not prepare this video.',
+                      )
+                    },
+                  )
+                if (!isHost) reconcileLocalFile(mediaStateRef.current, true)
+              }}
+              onPlaying={() => {
+                wake()
+                setPlayerStatus('ready')
+              }}
+              onEnded={() => {
+                if (isHost && playbackRef.current?.isPlaying)
+                  void sendPlaybackCommand('pause', duration)
+              }}
+              onWaiting={() => setPlayerStatus('waiting')}
+              onStalled={() => setPlayerStatus('stalled')}
+              onError={() => {
+                if (codecTimeoutRef.current !== null)
+                  window.clearTimeout(codecTimeoutRef.current)
+                codecTimeoutRef.current = null
+                setPlayerStatus('error')
+                setLocalStatus('unsupported')
+                localStatusRef.current = 'unsupported'
+                setError(
+                  'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
+                )
+                const media = mediaStateRef.current?.media
+                if (media)
+                  void setMediaReadiness(socket, {
+                    roomId,
+                    mediaId: media.mediaId,
+                    status: 'unsupported',
+                  })
+              }}
+              onTimeUpdate={(event) =>
+                setCurrentTime(event.currentTarget.currentTime)
               }
             >
-              {playback?.isPlaying ? <Pause size={17} /> : <Play size={17} />}
-            </button>
+              {subtitleTrack && (
+                <track
+                  key={subtitleTrack.src}
+                  kind="subtitles"
+                  src={subtitleTrack.src}
+                  srcLang={subtitleTrack.language}
+                  label={subtitleTrack.label}
+                  default={subtitleTrack.enabled}
+                  onLoad={(event) => {
+                    event.currentTarget.track.mode = subtitleTrack.enabled
+                      ? 'showing'
+                      : 'disabled'
+                  }}
+                />
+              )}
+            </video>
           ) : (
-            <span className="viewer-control-note">
-              Playback is controlled by the host
-            </span>
+            <div className="video-empty-state">
+              <span className="film-mark">
+                <Film size={27} />
+              </span>
+              <strong>
+                {currentMedia
+                  ? 'Your copy is waiting'
+                  : 'The room is ready when you are'}
+              </strong>
+              <span>
+                {currentMedia
+                  ? 'Select the same video file as the host.'
+                  : 'The host can choose a local MP4 or WebM video.'}
+              </span>
+              <button
+                className="button"
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload size={15} />
+                {isHost ? 'Choose a video' : 'Choose your copy'}
+              </button>
+            </div>
           )}
-          <span className="time-readout">
-            {formatTime(currentTime)} <i>/</i> {formatTime(duration)}
-          </span>
+          {objectUrl &&
+            (playerStatus === 'loading' ||
+              playerStatus === 'waiting' ||
+              playerStatus === 'stalled') && (
+              <div className="player-status" role="status">
+                {playerStatus === 'loading'
+                  ? 'Loading video…'
+                  : playerStatus === 'stalled'
+                    ? 'Video is stalled while buffering…'
+                    : 'Buffering…'}
+              </div>
+            )}
+          <input
+            ref={inputRef}
+            className="visually-hidden"
+            type="file"
+            accept="video/mp4,video/webm,.mp4,.webm"
+            aria-label={
+              isHost
+                ? 'Choose or replace local video'
+                : 'Choose your local copy'
+            }
+            onChange={(event) => {
+              chooseFile(event.target.files?.[0])
+              event.currentTarget.value = ''
+            }}
+          />
         </div>
-        <input
-          className="seek-slider"
-          type="range"
-          min={0}
-          max={Math.max(1, duration)}
-          step={0.1}
-          value={Math.min(currentTime, duration || 0)}
-          disabled={!readyToControl || !duration}
-          aria-label="Seek video for everyone"
-          onChange={(event) => {
-            const value = Number(event.currentTarget.value)
-            setCurrentTime(value)
-            if (videoRef.current) videoRef.current.currentTime = value
-          }}
-          onPointerUp={(event) =>
-            void sendPlaybackCommand('seek', Number(event.currentTarget.value))
-          }
-          onKeyUp={(event) =>
-            void sendPlaybackCommand('seek', Number(event.currentTarget.value))
-          }
-        />
+
+        <div className="player-controls">
+          <div className="player-buttons">
+            {isHost ? (
+              <TransportControls
+                playing={!!playback?.isPlaying}
+                disabled={!readyToControl}
+                onToggle={togglePlayback}
+              />
+            ) : (
+              <span className="viewer-control-note">
+                Playback is controlled by the host
+              </span>
+            )}
+          </div>
+          <MediaTimeline
+            position={currentTime}
+            duration={duration}
+            disabled={!readyToControl}
+            onSeek={(n) => void sendPlaybackCommand('seek', n)}
+          />
+          <VolumeControl key={objectUrl} element={videoRef} />
+          <div className="screen-controls">
+            <button
+              aria-label="Cinema mode"
+              title="Cinema mode"
+              aria-pressed={cinema}
+              onClick={() => setCinema(!cinema)}
+            >
+              <PanelsTopLeft />
+            </button>
+            {document.pictureInPictureEnabled && (
+              <button
+                title="Picture-in-picture"
+                aria-label="Picture-in-picture"
+                disabled={!objectUrl}
+                onClick={() => void pictureInPicture()}
+              >
+                <PictureInPicture2 />
+              </button>
+            )}
+            {document.fullscreenEnabled && (
+              <button
+                title="Fullscreen"
+                aria-label="Fullscreen"
+                onClick={() => void fullscreen()}
+              >
+                <Maximize />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="film-tools">
+        <SyncIndicator>
+          {!socket.connected
+            ? 'Reconnecting…'
+            : localIsReady
+              ? autoplayBlocked
+                ? 'Tap to enable playback'
+                : playerStatus === 'waiting' || playerStatus === 'stalled'
+                  ? 'Buffering locally'
+                  : playback?.isPlaying
+                    ? 'Following room playback'
+                    : 'Room paused'
+              : mediaStatusText(localStatus)}
+        </SyncIndicator>
         <button
           className="button replace-button"
           onClick={() => inputRef.current?.click()}
@@ -830,19 +980,21 @@ export default function LocalPlaybackRoom({
         </button>
       </div>
 
-      <SubtitleControls
-        roomId={roomId}
-        userId={userId}
-        mediaId={currentMedia?.mediaId ?? null}
-        isHost={isHost}
-        socket={socket}
-        videoRef={videoRef}
-        onError={setError}
-        onStatus={onSubtitleStatus}
-        onTrack={onSubtitleTrack}
-        onRoomState={onSubtitleRoomState}
-      />
-
+      <details className="caption-settings">
+        <summary>Subtitles &amp; appearance</summary>
+        <SubtitleControls
+          roomId={roomId}
+          userId={userId}
+          mediaId={currentMedia?.mediaId ?? null}
+          isHost={isHost}
+          socket={socket}
+          videoRef={videoRef}
+          onError={setError}
+          onStatus={onSubtitleStatus}
+          onTrack={onSubtitleTrack}
+          onRoomState={onSubtitleRoomState}
+        />
+      </details>
       {autoplayBlocked && (
         <div className="playback-notice" role="status">
           <span>Your browser needs a tap before it can start this video.</span>
@@ -932,6 +1084,6 @@ export default function LocalPlaybackRoom({
       {remoteApplyRef.current && (
         <span className="visually-hidden">Applying room playback state</span>
       )}
-    </section>
+    </MediaPlayerShell>
   )
 }

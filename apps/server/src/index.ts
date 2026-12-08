@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { env } from './config/env.js'
 import { supabaseAdmin } from './services/supabase.js'
 import { roomManagement } from './services/room-management.js'
+import { registerMusicEvents } from './realtime/music.js'
 import { registerRoomEvents } from './realtime/rooms.js'
 import { registerPlaybackEvents } from './realtime/playback.js'
 import { registerSubtitleEvents } from './realtime/subtitles.js'
@@ -18,6 +19,7 @@ io.use(async (socket, next) => {
   next()
 })
 registerRoomEvents(io)
+registerMusicEvents(io, roomManagement.snapshot)
 registerPlaybackEvents(io, roomManagement.snapshot)
 registerSubtitleEvents(io, roomManagement.snapshot)
 server.listen(env.port, env.host, () =>

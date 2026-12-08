@@ -15,6 +15,7 @@ import {
   RoomServiceError,
   roomManagement,
 } from '../services/room-management.js'
+import { musicStore } from '../services/music-state.js'
 import { clearPlaybackRoom, resetPlaybackMember } from './playback.js'
 
 type AuthData = { userId: string; username?: string; activeRoom?: string }
@@ -48,7 +49,10 @@ function forget(roomId: string, socket: RoomSocket) {
   const k = key(roomId, socket.data.userId)
   const members = socketsByMember.get(k)
   members?.delete(socket.id)
-  if (!members?.size) socketsByMember.delete(k)
+  if (!members?.size) {
+    socketsByMember.delete(k)
+    musicStore.forget(roomId, socket.data.userId)
+  }
   return !members?.size
 }
 function fail(error: unknown): RoomAck {
@@ -107,6 +111,20 @@ async function publish(
 export function registerRoomEvents(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
 ) {
+  async function leavePreviousRoom(s: RoomSocket, roomId: string) {
+    if (s.data.activeRoom && s.data.activeRoom !== roomId) {
+      const previous = s.data.activeRoom
+      await s.leave(previous)
+      if (forget(previous, s)) {
+        const oldRoom = await roomManagement.leave(s.data.userId, previous)
+        if (oldRoom.status === 'closed') {
+          clearPlaybackRoom(previous)
+          musicStore.clear(previous)
+        }
+        if (oldRoom) await publish(io, oldRoom, 'room:presence')
+      }
+    }
+  }
   io.on('connection', (socket) => {
     const s = socket as RoomSocket
     s.on('room:create', async (input, ack) => {
@@ -128,6 +146,7 @@ export function registerRoomEvents(
           s.data.userId,
           parsed.data.username,
         )
+        await leavePreviousRoom(s, room.roomId)
         await s.join(room.roomId)
         remember(room.roomId, s)
         s.data.username = parsed.data.username
@@ -167,14 +186,7 @@ export function registerRoomEvents(
           parsed.data.username,
           parsed.data.roomId,
         )
-        if (s.data.activeRoom && s.data.activeRoom !== room.roomId) {
-          const previous = s.data.activeRoom
-          await s.leave(previous)
-          if (forget(previous, s)) {
-            const oldRoom = await roomManagement.leave(s.data.userId, previous)
-            if (oldRoom) await publish(io, oldRoom, 'room:presence')
-          }
-        }
+        await leavePreviousRoom(s, room.roomId)
         if (!socketsByMember.get(key(room.roomId, s.data.userId))?.size) {
           // A refreshed or reconnected browser has no retained File handle.
           resetPlaybackMember(room.roomId, s.data.userId)
@@ -245,7 +257,10 @@ export function registerRoomEvents(
           ? await roomManagement.leave(s.data.userId, parsed.data.roomId)
           : await roomManagement.snapshot(parsed.data.roomId)
         if (lastSocket) resetPlaybackMember(parsed.data.roomId, s.data.userId)
-        if (room?.status === 'closed') clearPlaybackRoom(parsed.data.roomId)
+        if (room?.status === 'closed') {
+          clearPlaybackRoom(parsed.data.roomId)
+          musicStore.clear(parsed.data.roomId)
+        }
         s.data.activeRoom = undefined
         ack({
           ok: true,
@@ -282,7 +297,10 @@ export function registerRoomEvents(
       try {
         const room = await roomManagement.disconnect(s.data.userId, roomId)
         resetPlaybackMember(roomId, s.data.userId)
-        if (room.status === 'closed') clearPlaybackRoom(roomId)
+        if (room.status === 'closed') {
+          clearPlaybackRoom(roomId)
+          musicStore.clear(roomId)
+        }
         await publish(io, room, 'room:presence')
       } catch {
         /* Lease expiry is the cleanup fallback. */

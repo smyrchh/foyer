@@ -1,3 +1,10 @@
+import type {
+  MusicCommand,
+  MusicState,
+  musicReadySchema,
+  musicSyncSchema,
+} from './music.js'
+export * from './music.js'
 import { z } from 'zod'
 export const roomIdSchema = z.string().uuid()
 export const usernameSchema = z.string().trim().min(1).max(32)
@@ -94,6 +101,7 @@ export type SubtitleMetadata = z.infer<typeof subtitleMetadataSchema>
 export type SubtitleStatus =
   'waiting' | 'checking' | 'ready' | 'mismatch' | 'skipped' | 'unsupported'
 export type SubtitleState = {
+  serverSessionId?: string
   roomId: RoomId
   mediaId: string | null
   subtitle: SubtitleMetadata | null
@@ -123,6 +131,7 @@ export type MediaState = {
   participants: MediaReadiness[]
 }
 export type PlaybackState = {
+  serverSessionId?: string
   roomId: RoomId
   mediaId: string | null
   positionSeconds: number
@@ -142,6 +151,20 @@ export type FeatureAck<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: string; message: string } }
 export interface ClientToServerEvents {
+  'music:command': (
+    input: MusicCommand,
+    ack: (result: FeatureAck<null>) => void,
+  ) => void
+  'music:sync': (
+    input: z.infer<typeof musicSyncSchema>,
+    ack: (
+      result: FeatureAck<{ state: MusicState; serverTime: number }>,
+    ) => void,
+  ) => void
+  'music:ready': (
+    input: z.infer<typeof musicReadySchema>,
+    ack: (result: FeatureAck<null>) => void,
+  ) => void
   'room:create': (
     input: RoomCreateInput,
     ack: (result: RoomAck) => void,
@@ -180,6 +203,7 @@ export interface ClientToServerEvents {
   ) => void
 }
 export interface ServerToClientEvents {
+  'music:state': (state: MusicState) => void
   'room:created': (room: RoomSnapshot) => void
   'room:joined': (room: RoomSnapshot) => void
   'room:state': (room: RoomSnapshot) => void

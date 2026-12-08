@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { driftCorrection, estimateServerOffset, expectedPosition, isNewerRevision } from './synchronization'
+import {
+  snapshotDisposition,
+  driftCorrection,
+  estimateServerOffset,
+  expectedPosition,
+  isNewerRevision,
+} from './synchronization'
 import type { PlaybackState } from '@afterhours/contracts'
 
 const state: PlaybackState = {
@@ -22,8 +28,14 @@ describe('playback synchronization math', () => {
   })
 
   it('uses a rate adjustment for moderate drift and seeks for large drift', () => {
-    expect(driftCorrection(20.1, 20.2)).toEqual({ kind: 'none', playbackRate: 1 })
-    expect(driftCorrection(20, 20.6)).toEqual({ kind: 'rate', playbackRate: 1.1 })
+    expect(driftCorrection(20.1, 20.2)).toEqual({
+      kind: 'none',
+      playbackRate: 1,
+    })
+    expect(driftCorrection(20, 20.6)).toEqual({
+      kind: 'rate',
+      playbackRate: 1.1,
+    })
     expect(driftCorrection(22, 20)).toEqual({ kind: 'seek', playbackRate: 1 })
   })
 
@@ -32,4 +44,19 @@ describe('playback synchronization math', () => {
     expect(isNewerRevision(5, 5)).toBe(false)
     expect(isNewerRevision(5, 4)).toBe(false)
   })
+})
+
+it('reconciles equal revisions, ignores stale replies and accepts a restarted authority at zero', () => {
+  const current = { ...state, serverSessionId: 'first' }
+  expect(snapshotDisposition(current, current)).toBe('reconcile')
+  expect(snapshotDisposition(current, { ...current, revision: 6 })).toBe(
+    'ignore',
+  )
+  expect(
+    snapshotDisposition(current, {
+      ...current,
+      revision: 0,
+      serverSessionId: 'second',
+    }),
+  ).toBe('restart')
 })

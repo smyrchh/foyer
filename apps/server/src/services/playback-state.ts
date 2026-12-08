@@ -1,3 +1,4 @@
+import { serverSessionId } from './server-session.js'
 import { randomUUID } from 'node:crypto'
 import type {
   LocalMediaMetadata,
@@ -27,6 +28,7 @@ export class PlaybackStateStore {
         media: null,
         readiness: new Map(),
         playback: {
+          serverSessionId,
           roomId,
           mediaId: null,
           positionSeconds: 0,
@@ -56,13 +58,18 @@ export class PlaybackStateStore {
     return { ...this.get(roomId).playback }
   }
 
-  selectMedia(roomId: string, metadata: LocalMediaMetadata, hostUserId: string) {
+  selectMedia(
+    roomId: string,
+    metadata: LocalMediaMetadata,
+    hostUserId: string,
+  ) {
     const state = this.get(roomId)
     const media: RoomMediaMetadata = { ...metadata, mediaId: randomUUID() }
     state.media = media
     state.readiness.clear()
     state.readiness.set(hostUserId, 'checking')
     state.playback = {
+      serverSessionId,
       roomId,
       mediaId: media.mediaId,
       positionSeconds: 0,
@@ -95,8 +102,7 @@ export class PlaybackStateStore {
 
   command(input: PlaybackCommandInput, hostUserId: string): PlaybackState {
     const state = this.get(input.roomId)
-    if (!state.media)
-      throw new PlaybackOperationError('MEDIA_NOT_SELECTED')
+    if (!state.media) throw new PlaybackOperationError('MEDIA_NOT_SELECTED')
     if (
       state.media.mediaId !== input.mediaId ||
       state.playback.revision !== input.expectedRevision
@@ -110,6 +116,7 @@ export class PlaybackStateStore {
       state.media.durationSeconds,
     )
     state.playback = {
+      serverSessionId,
       roomId: input.roomId,
       mediaId: state.media.mediaId,
       positionSeconds,

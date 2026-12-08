@@ -53,6 +53,7 @@ export default function SubtitleControls({
   onRoomState,
 }: Props) {
   const [roomState, setRoomState] = useState<SubtitleState | null>(null)
+  const retiredSessions = useRef(new Set<string | undefined>())
   const roomStateRef = useRef<SubtitleState | null>(null)
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const preparedRef = useRef<Prepared | null>(null)
@@ -60,6 +61,7 @@ export default function SubtitleControls({
   const [localStatus, setLocalStatus] = useState<SubtitleStatus>('skipped')
   const [offsetSeconds, setOffsetSeconds] = useState(0)
   const [enabled, setEnabled] = useState(true)
+  const [color, setColor] = useState('white')
   const [fontSize, setFontSize] = useState(1.25)
   const [appearance, setAppearance] = useState<'soft' | 'high-contrast'>('soft')
   const [busy, setBusy] = useState(false)
@@ -113,7 +115,11 @@ export default function SubtitleControls({
         )
       })
       if (!result.ok) onError(result.error.message)
-      else {
+      else if (
+        roomStateRef.current?.serverSessionId ===
+          result.value.serverSessionId &&
+        (roomStateRef.current?.revision ?? 0) <= result.value.revision
+      ) {
         roomStateRef.current = result.value
         setRoomState(result.value)
       }
@@ -123,7 +129,17 @@ export default function SubtitleControls({
 
   const applyRoomState = useCallback(
     (state: SubtitleState) => {
-      if (state.roomId !== roomId) return
+      const current = roomStateRef.current
+      if (
+        state.roomId !== roomId ||
+        retiredSessions.current.has(state.serverSessionId)
+      )
+        return
+      if (current) {
+        if (current.serverSessionId !== state.serverSessionId)
+          retiredSessions.current.add(current.serverSessionId)
+        else if (current.revision > state.revision) return
+      }
       roomStateRef.current = state
       setRoomState(state)
       onRoomState(state)
@@ -248,6 +264,7 @@ export default function SubtitleControls({
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+    video.style.setProperty('--subtitle-color', color)
     video.style.setProperty('--subtitle-font-size', `${fontSize}em`)
     video.style.setProperty(
       '--subtitle-background',
@@ -264,7 +281,7 @@ export default function SubtitleControls({
     updateMode()
     const timer = window.setTimeout(updateMode, 0)
     return () => window.clearTimeout(timer)
-  }, [appearance, enabled, fontSize, trackUrl, videoRef])
+  }, [appearance, color, enabled, fontSize, trackUrl, videoRef])
 
   useEffect(() => {
     if (!trackUrl || !roomState?.subtitle) {
@@ -502,6 +519,13 @@ export default function SubtitleControls({
             aria-label="Subtitle font size"
             onChange={(event) => setFontSize(Number(event.currentTarget.value))}
           />
+        </label>
+        <label className="subtitle-appearance">
+          Caption color
+          <select value={color} onChange={(e) => setColor(e.target.value)}>
+            <option value="white">White</option>
+            <option value="#ffe7a3">Warm yellow</option>
+          </select>
         </label>
         <label className="subtitle-appearance">
           Appearance

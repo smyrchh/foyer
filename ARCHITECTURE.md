@@ -4,7 +4,7 @@ This document records the approved architecture and distinguishes implemented be
 
 ## Current implementation status (Phase 1)
 
-Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM synchronization and local SRT/WebVTT subtitles are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback and subtitle room state use in-memory server state. Automated parser, URL-lifecycle, state-store and Socket.IO tests exist; actual cross-browser video decoding/synchronization and native caption rendering have not yet been verified in this environment.
+Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM synchronization and local SRT/WebVTT subtitles are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback and subtitle room state use in-memory server state. Automated parser, URL-lifecycle, state-store and Socket.IO tests exist; two isolated Chrome contexts have exercised WebM synchronization and active native SRT cues. Other browser engines still need verification.
 
 ## Approved technology
 
@@ -140,3 +140,13 @@ npm workspaces provide one repository-level dependency graph, consistent scripts
 - Protocol versioning and command idempotency across duplicate user clicks.
 - Whether durable room settings beyond minimal metadata are needed.
 - Detailed RLS policies and whether trusted server access ever requires a service-role credential.
+
+## Independent music and video sessions
+
+The application shell owns the authenticated room socket across the landing, watch and listen routes. The music controller and its single audio element live above route content. Navigation changes the presentation between the listening room and mini-player. Leaving or switching rooms unmounts that room's music controller, releases local Blob URLs and closes its Web Audio context. Full refresh requires selecting files again.
+
+Video snapshots carry a process UUID, `serverSessionId`. A later revision replaces canonical state. A snapshot at the same revision still reconciles the decoder against projected server time. Older snapshots are ignored. A changed process UUID resets the local selection and revision history, even when the new revision is zero.
+
+Music uses three authenticated requests on the existing socket. `music:sync` returns the queue, transport state, readiness and server time. `music:ready` reports the caller's readiness for a specific queue entry. `music:command` accepts queue or transport edits from any current member. The server checks socket membership and an open room snapshot, validates strict Zod inputs, and broadcasts accepted changes through `music:state`. The music store has its own revision for edits and a sequence number that also orders readiness updates. Competing edits against the same revision require the losing caller to retry. Shuffle reorders the queue once on the server. Repeat supports off, one and all. Natural completion is reported by a ready decoder and checked against the authoritative position and revision.
+
+Queue entries have distinct IDs even when they reference the same file. Local matching uses the existing sampled digest and a half-second duration tolerance. Only the bounded title, artist, album, duration and fingerprint are submitted with additions. Audio bytes, cover images, local paths, volume and the analyser remain in the browser. The session holds up to 100 entries with up to 32 additions per command. The queue resets on server restart.

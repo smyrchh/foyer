@@ -19,11 +19,17 @@
 
 - YouTube playback.
 - Ephemeral room chat.
-- Production deployment: Cloudflare Pages, Render, and Supabase are selected; project dashboard configuration, domain setup, and deployment remain pending.
 
 ## Limitations
 
 - Playback/media metadata is in the Node process memory and is lost on server restart.
-- Each participant must select a local copy again after a full page refresh. Browser playback behavior still needs a real two-browser verification with representative MP4/WebM codecs.
-- Subtitle metadata/readiness is also in process memory. After refresh, each person must reselect their subtitle file; actual native caption rendering across browsers still needs a browser-level check.
+- Each participant must select a local copy again after a full page refresh. Local Chrome WebM playback was exercised in two contexts. Other codec/browser combinations still need manual checks.
+- Subtitle metadata/readiness is also in process memory. After refresh, each person must reselect their subtitle file; the Chrome smoke check verified active SRT cues. Check native caption appearance on target devices.
 - A sampled fingerprint is a practical content match and can miss changes outside the sampled file chunks; it is not proof of byte-for-byte identity.
+
+## Shared listening and player controls
+
+- Switch between Watch and Listen in a room. Music continues in a mini-player on the watch and home routes.
+- Add multiple local MP3, WAV, M4A/AAC, OGG or FLAC files, or drop them on the listening room. Use **Match my files** to supply local copies of existing entries. Both participants can edit the queue, select a track, seek, skip, shuffle the order and set repeat.
+- Artwork and tags are read locally. Missing tags use the filename. JPEG, PNG and WebP covers up to 8 MiB are displayed. Decoding depends on the browser and codec. Playback volume is local. The spectrum display uses Web Audio after a user gesture.
+- The video stage has elapsed/remaining time, a seek preview, volume, mute, cinema, and browser-supported fullscreen/PiP controls. Focus the video stage for Space (host play/pause), arrows (host seek ±5 s), F (fullscreen) and Escape (exit cinema). The subtitle panel includes caption size, color, contrast and local timing.

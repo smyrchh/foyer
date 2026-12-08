@@ -1,3 +1,4 @@
+import { serverSessionId } from './server-session.js'
 import type {
   RoomSnapshot,
   SubtitleMetadata,
@@ -32,6 +33,7 @@ export class SubtitleStateStore {
   snapshot(room: RoomSnapshot): SubtitleState {
     const state = this.get(room.roomId)
     return {
+      serverSessionId,
       roomId: room.roomId,
       mediaId: state.mediaId,
       subtitle: state.subtitle ? { ...state.subtitle } : null,
