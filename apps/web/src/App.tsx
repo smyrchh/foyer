@@ -7,7 +7,7 @@ import {
   useNavigate,
   useMatch,
 } from 'react-router-dom'
-import { Check, Copy, Menu, Moon, Users, X } from 'lucide-react'
+import { Copy, Moon } from 'lucide-react'
 import {
   roomIdSchema,
   type RoomAck,
@@ -18,7 +18,9 @@ import { supabase } from './lib/supabase'
 import { connectRoomSocket, type RoomSocket } from './lib/room-socket'
 import MusicPlayer from './features/music/MusicPlayer'
 import LocalPlaybackRoom from './features/playback/LocalPlaybackRoom'
-import AnimatedContent from './components/ui/AnimatedContent'
+import RoomCat from './components/ui/RoomCat'
+import AppBackground, { type BackgroundProfile } from './components/ui/AppBackground'
+import { KeycapButton } from './components/ui/KeycapButton'
 
 function Brand() {
   return (
@@ -32,31 +34,16 @@ function Brand() {
     </Link>
   )
 }
-function Navigation() {
-  const [open, setOpen] = useState(false)
+function Navigation({
+  onToggleSlot,
+}: {
+  onToggleSlot: (node: HTMLDivElement | null) => void
+}) {
   return (
     <header className="site-header">
       <div className="container nav-inner">
         <Brand />
-        <nav
-          className={open ? 'nav-links open' : 'nav-links'}
-          aria-label="Main navigation"
-        >
-          <a href="#features" onClick={() => setOpen(false)}>
-            Features
-          </a>
-          <a href="#how-it-works" onClick={() => setOpen(false)}>
-            How it works
-          </a>
-        </nav>
-        <button
-          className="menu-toggle"
-          onClick={() => setOpen(!open)}
-          aria-label={open ? 'Close navigation' : 'Open navigation'}
-          aria-expanded={open}
-        >
-          {open ? <X /> : <Menu />}
-        </button>
+        <div ref={onToggleSlot} className="cat-toggle-slot" />
       </div>
     </header>
   )
@@ -121,10 +108,12 @@ function LandingPage({
   auth,
   socket,
   onJoined,
+  onToggleSlot,
 }: {
   auth: IdentityState
   socket: RoomSocket | null
   onJoined: (room: RoomSnapshot) => void
+  onToggleSlot: (node: HTMLDivElement | null) => void
 }) {
   const { identity, error: authError, loading: authLoading } = auth
   const [username, setUsername] = useState(
@@ -202,168 +191,68 @@ function LandingPage({
     }
   }
   return (
-    <>
-      <Navigation />
-      <main>
-        <section className="hero">
-          <div className="container hero-grid">
-            <AnimatedContent
-              className="hero-copy"
-              trigger="mount"
-              distance={28}
-              duration={0.7}
-              ease="power3.out"
+    <main className="entry">
+      <div className="entry-top">
+        <span>afterhours.</span>
+        <div ref={onToggleSlot} className="cat-toggle-slot" />
+      </div>
+      <section className="entry-content" aria-label="Create or join a room">
+        <h1>
+          afterhours<span>.</span>
+        </h1>
+        <div className="entry-form">
+          <label htmlFor="username">Your name</label>
+          <input
+            id="username"
+            autoComplete="nickname"
+            maxLength={32}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Enter your name"
+          />
+          <KeycapButton
+            className="button full"
+            disabled={!validName || authLoading || busy}
+            onClick={create}
+          >
+            {busy ? 'Working…' : 'Create room'}
+          </KeycapButton>
+          <label htmlFor="room-id">Room ID or invite link</label>
+          <div className="join-row">
+            <input
+              id="room-id"
+              value={roomId}
+              onChange={(e) => setRoomId(e.target.value)}
+              placeholder="Paste an invite link or ID"
+            />
+            <KeycapButton
+              className="button button-secondary"
+              disabled={!validName || authLoading || busy}
+              onClick={join}
             >
-              <p className="eyebrow">YOUR PEOPLE. YOUR PICK. YOUR PLACE.</p>
-              <h1>
-                Same movie.
-                <br />
-                <em>Different places.</em>
-              </h1>
-              <p className="hero-lede">
-                A little private cinema for the people you wish were on your
-                couch. Pick a film, gather your friends, and press play
-                together.
-              </p>
-            </AnimatedContent>
-            <AnimatedContent
-              trigger="mount"
-              distance={22}
-              duration={0.7}
-              delay={0.12}
-            >
-              <section className="room-card" aria-label="Create or join a room">
-                <h2>Your next movie night</h2>
-                <label htmlFor="username">Your name</label>
-                <input
-                  id="username"
-                  autoComplete="nickname"
-                  maxLength={32}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="What should friends call you?"
-                />
-                <button
-                  className="button full"
-                  disabled={!validName || authLoading || busy}
-                  onClick={create}
-                >
-                  {busy ? 'Working…' : 'Create a private room'}
-                </button>
-                <div className="divider">
-                  <span />
-                  or join your friends
-                  <span />
-                </div>
-                <label htmlFor="room-id">Room ID or invite link</label>
-                <div className="join-row">
-                  <input
-                    id="room-id"
-                    value={roomId}
-                    onChange={(e) => setRoomId(e.target.value)}
-                    placeholder="Paste an invite link or ID"
-                  />
-                  <button
-                    className="button"
-                    disabled={!validName || authLoading || busy}
-                    onClick={join}
-                  >
-                    Join
-                  </button>
-                </div>
-                {authLoading && (
-                  <p role="status">Preparing your private identity…</p>
-                )}
-                {(error || authError) && (
-                  <p className="error" role="alert">
-                    {error || authError}
-                  </p>
-                )}
-              </section>
-            </AnimatedContent>
+              Join room
+            </KeycapButton>
           </div>
-        </section>
-        <section className="features section" id="features">
-          <div className="container">
-            <AnimatedContent
-              className="section-intro"
-              distance={24}
-              duration={0.65}
-              threshold={0.18}
-            >
-              <p className="eyebrow">THE GOOD PART</p>
-              <h2>
-                Better when
-                <br />
-                <em>you’re together.</em>
-              </h2>
-            </AnimatedContent>
-            <AnimatedContent
-              className="feature-grid"
-              distance={22}
-              duration={0.6}
-              stagger={0.12}
-              threshold={0.15}
-            >
-              {[
-                [
-                  'In sync, down to the moment',
-                  'Play, pause, and settle into the same scene together.',
-                ],
-                [
-                  'Bring the movie you love',
-                  'Choose a file on your device; your media stays yours.',
-                ],
-                [
-                  'A room for your people',
-                  'Private rooms are designed for a few close friends.',
-                ],
-              ].map(([title, text]) => (
-                <article className="feature-card" key={title}>
-                  <Users size={18} />
-                  <h3>{title}</h3>
-                  <p>{text}</p>
-                </article>
-              ))}
-            </AnimatedContent>
-          </div>
-        </section>
-        <section className="how section" id="how-it-works">
-          <div className="container">
-            <p className="eyebrow">THREE LITTLE STEPS</p>
-            <AnimatedContent distance={24} duration={0.65} threshold={0.18}>
-              <h2>Make a night of it.</h2>
-            </AnimatedContent>
-            <AnimatedContent distance={20} duration={0.65} threshold={0.15}>
-              <ol className="steps">
-                {[
-                  'Create a private room',
-                  'Share the invitation link',
-                  'Join the lobby together',
-                ].map((step, i) => (
-                  <li key={step}>
-                    <span className="step-num">0{i + 1}</span>
-                    <h3>{step}</h3>
-                    <Check size={17} />
-                  </li>
-                ))}
-              </ol>
-            </AnimatedContent>
-          </div>
-        </section>
-      </main>
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <Brand />
-          <span>For the nights that turn into mornings.</span>
-          <small>© 2026 AFTERHOURS</small>
+          {authLoading && <p role="status">Preparing your identity…</p>}
+          {(error || authError) && (
+            <p className="error" role="alert">
+              {error || authError}
+            </p>
+          )}
         </div>
-      </footer>
-    </>
+      </section>
+      <div className="entry-foot">
+        <span>Private rooms · Local files</span>
+      </div>
+    </main>
   )
 }
 function SessionRoutes() {
   const [musicOutlet, setMusicOutlet] = useState<HTMLDivElement | null>(null)
+  const [catToggleSlot, setCatToggleSlot] = useState<HTMLDivElement | null>(
+    null,
+  )
+  const [focusMode, setFocusMode] = useState(false)
   const roomRoute = useMatch('/room/:roomId/*')
   const roomId = roomRoute?.params.roomId ?? ''
   const listening = roomRoute?.params['*'] === 'music'
@@ -384,6 +273,13 @@ function SessionRoutes() {
   const navigate = useNavigate()
   const activeRoom = room?.roomId === roomId ? room : null
   const inviteUrl = `${location.origin}/room/${roomId}`
+  const backgroundProfile: BackgroundProfile = !roomRoute
+    ? 'landing'
+    : !activeRoom
+      ? 'room'
+      : listening
+        ? 'music'
+        : 'video'
   useEffect(() => {
     if (!identity) return
     const s = connectRoomSocket(identity.token)
@@ -460,6 +356,7 @@ function SessionRoutes() {
   }
   return (
     <>
+      <AppBackground profile={backgroundProfile} paused={focusMode} />
       <Routes>
         <Route
           path="/"
@@ -467,6 +364,7 @@ function SessionRoutes() {
             <LandingPage
               auth={auth}
               socket={socket}
+              onToggleSlot={setCatToggleSlot}
               onJoined={(r) => {
                 setRoom(r)
                 setActiveId(r.roomId)
@@ -478,7 +376,7 @@ function SessionRoutes() {
           path="/room/:roomId/*"
           element={
             <>
-              <Navigation />
+              <Navigation onToggleSlot={setCatToggleSlot} />
               <main className="container room-page">
                 <Link to="/" className="back-link">
                   ← Back to Afterhours
@@ -487,13 +385,7 @@ function SessionRoutes() {
                   className={`room-card lobby${activeRoom ? ' has-watch-room' : ''}`}
                 >
                   <p className="eyebrow">PRIVATE ROOM</p>
-                  <h1>
-                    {activeRoom
-                      ? listening
-                        ? 'Listening room'
-                        : 'Screening room'
-                      : 'Join the room'}
-                  </h1>
+                  <h1>{activeRoom ? 'Room' : 'Join the room'}</h1>
                   <p className="room-id">
                     Room <code>{roomId}</code>
                   </p>
@@ -506,10 +398,10 @@ function SessionRoutes() {
                   ) : activeRoom ? (
                     <>
                       <div className="lobby-actions">
-                        <button className="button" onClick={copy}>
+                        <KeycapButton className="button" onClick={copy}>
                           <Copy size={15} />
                           Copy invitation link
-                        </button>
+                        </KeycapButton>
                         <span role="status">
                           {connected ? 'Connected' : 'Reconnecting…'}
                         </span>
@@ -527,7 +419,7 @@ function SessionRoutes() {
                               aria-current={listening ? 'page' : undefined}
                               to={'/room/' + roomId + '/music'}
                             >
-                              Listen
+                              Music
                             </Link>
                           </nav>
                           {listening && <div ref={setMusicOutlet} />}
@@ -538,6 +430,7 @@ function SessionRoutes() {
                               key={roomId}
                               room={activeRoom}
                               socket={socket}
+                              onFocusModeChange={setFocusMode}
                             />
                           </div>
                         </>
@@ -556,13 +449,13 @@ function SessionRoutes() {
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder="What should friends call you?"
                       />
-                      <button
+                      <KeycapButton
                         className="button"
                         disabled={!username.trim() || busy || !socket}
                         onClick={join}
                       >
                         {busy ? 'Joining…' : 'Join room'}
-                      </button>
+                      </KeycapButton>
                     </>
                   )}
                   {error && (
@@ -590,6 +483,7 @@ function SessionRoutes() {
           connected={connected}
         />
       )}
+      <RoomCat toggleOutlet={catToggleSlot} />
     </>
   )
 }

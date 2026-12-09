@@ -1,11 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 import type { MusicState, RoomSnapshot } from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import MusicPlayer from './MusicPlayer'
 
-it('keeps one audio element across full and mini views and releases subscriptions on leave', async () => {
+it('keeps one audio element across full, presentation toggle, and mini views and releases subscriptions on leave', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  })
   const room: RoomSnapshot = {
     roomId: 'room',
     hostUserId: 'host',
@@ -73,6 +78,16 @@ it('keeps one audio element across full and mini views and releases subscription
     expect(await screen.findByText('Choose your matching copy')).toBeTruthy()
     expect(screen.getByLabelText('Play playback')).toBeDisabled()
     const el = app.container.querySelector('audio')
+
+    const coverBtn = screen.getByRole('button', { name: 'Cover' })
+    const vinylBtn = screen.getByRole('button', { name: 'Vinyl' })
+    expect(vinylBtn).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(coverBtn)
+    expect(coverBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(storage.get('afterhours.music.view')).toBe('artwork')
+    expect(app.container.querySelector('.artwork-stage')).toBeTruthy()
+    expect(app.container.querySelector('audio')).toBe(el)
+
     app.rerender(view(true))
     await waitFor(() =>
       expect(screen.getByLabelText('Music mini-player')).toBeTruthy(),
@@ -82,6 +97,7 @@ it('keeps one audio element across full and mini views and releases subscription
     expect(el?.isConnected).toBe(false)
     expect(off).toHaveBeenCalledWith('music:state', expect.any(Function))
   } finally {
+    vi.unstubAllGlobals()
     pause.mockRestore()
     canvas.mockRestore()
   }
