@@ -28,8 +28,22 @@ import {
   type LocalTrack,
 } from './audio'
 import { Visualizer } from './Visualizer'
+import VinylRecord from './VinylRecord'
+import TiltedCard from '../../components/ui/TiltedCard'
 import { useRoomMusic } from './useRoomMusic'
 import './music.css'
+
+type PresentationMode = 'vinyl' | 'artwork'
+
+function readPresentationMode(): PresentationMode {
+  try {
+    return localStorage.getItem('afterhours.music.view') === 'artwork'
+      ? 'artwork'
+      : 'vinyl'
+  } catch {
+    return 'vinyl'
+  }
+}
 
 function useObjectUrl(blob?: Blob) {
   const [value, setValue] = useState<{ blob: Blob; url: string }>()
@@ -40,6 +54,44 @@ function useObjectUrl(blob?: Blob) {
     return () => URL.revokeObjectURL(url)
   }, [blob])
   return value?.blob === blob ? value?.url : undefined
+}
+
+function useArtworkColor(art?: string) {
+  const [color, setColor] = useState('#39463d')
+  useEffect(() => {
+    if (!art) return
+    const image = new Image()
+    image.onload = () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 8
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) return
+        ctx.drawImage(image, 0, 0, 8, 8)
+        const pixels = ctx.getImageData(0, 0, 8, 8).data
+        let r = 0,
+          g = 0,
+          b = 0
+        for (let i = 0; i < pixels.length; i += 4) {
+          r += pixels[i]
+          g += pixels[i + 1]
+          b += pixels[i + 2]
+        }
+        const muted = (n: number) =>
+          Math.round(25 + Math.min(60, (n / 64) * 0.24))
+        setColor(`rgb(${muted(r)}, ${muted(g)}, ${muted(b)})`)
+      } catch {
+        setColor('#39463d')
+      }
+    }
+    image.onerror = () => setColor('#39463d')
+    image.src = art
+    return () => {
+      image.onload = null
+      image.onerror = null
+    }
+  }, [art])
+  return art ? color : '#39463d'
 }
 
 export default function MusicPlayer({
@@ -74,6 +126,16 @@ export default function MusicPlayer({
   const [blocked, setBlocked] = useState(false)
   const [position, setPosition] = useState(0)
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
+  const [displayMode, setDisplayMode] =
+    useState<PresentationMode>(readPresentationMode)
+  const changeDisplayMode = (mode: PresentationMode) => {
+    setDisplayMode(mode)
+    try {
+      localStorage.setItem('afterhours.music.view', mode)
+    } catch {
+      /* Optional local preference. */
+    }
+  }
   const audio = useRef<HTMLAudioElement>(null)
   const context = useRef<AudioContext | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -84,6 +146,7 @@ export default function MusicPlayer({
   const matched = track && matchesAudio(local, track) ? local : undefined
   const src = useObjectUrl(matched?.file),
     art = useObjectUrl(matched?.art)
+  const artworkColor = useArtworkColor(art)
   const ready = !!src && canPlay === src && decodeError !== src
   const current = useRef(state)
   current.current = state
@@ -285,6 +348,7 @@ export default function MusicPlayer({
           outlet={outlet}
           className="listening-room"
           aria-label="Shared music player"
+          data-music-playing={!!state?.playing && ready && !blocked ? 'true' : 'false'}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -292,17 +356,81 @@ export default function MusicPlayer({
           }}
         >
           <div className="listen-main">
-            {art && (
-              <div
-                className="ambient"
-                style={{ backgroundImage: 'url(' + art + ')' }}
-              />
-            )}
+            <div
+              className="ambient"
+              style={{
+                background: `radial-gradient(ellipse at top, ${artworkColor}, transparent 70%)`,
+              }}
+            />
             <header>
-              <p className="eyebrow">NOW PLAYING</p>
+              <div className="listen-header-left">
+                <p className="eyebrow">NOW PLAYING</p>
+                <div
+                  className="presentation-toggle"
+                  role="group"
+                  aria-label="Player presentation mode"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={displayMode === 'vinyl'}
+                    onClick={() => changeDisplayMode('vinyl')}
+                  >
+                    Vinyl
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={displayMode === 'artwork'}
+                    onClick={() => changeDisplayMode('artwork')}
+                  >
+                    Cover
+                  </button>
+                </div>
+              </div>
               <SyncIndicator>{status}</SyncIndicator>
             </header>
-            <NowPlaying track={track} art={art} />
+            {displayMode === 'vinyl' ? (
+              <VinylRecord
+                art={art}
+                playing={!!state?.playing && ready && !blocked}
+              />
+            ) : (
+              <div className="artwork-stage">
+                <TiltedCard
+                  imageSrc={art}
+                  altText={
+                    track
+                      ? `Album artwork for ${track.album || track.title}`
+                      : 'Album artwork'
+                  }
+                  containerWidth="100%"
+                  containerHeight="100%"
+                  imageWidth="100%"
+                  imageHeight="100%"
+                  radius={6}
+                  rotateAmplitude={5}
+                  scaleOnHover={1.025}
+                  perspective={1000}
+                  smoothness={0.8}
+                  glare={0.18}
+                  shadow={0.25}
+                  parallax={0.5}
+                  floating={false}
+                  flipOnClick={false}
+                  showTooltip={false}
+                  intro
+                >
+                  {!art && (
+                    <div className="artwork-fallback" aria-hidden="true">
+                      <Disc3 strokeWidth={0.9} />
+                      <span>
+                        {track ? track.album || track.title : 'Afterhours'}
+                      </span>
+                    </div>
+                  )}
+                </TiltedCard>
+              </div>
+            )}
+            <NowPlaying track={track} />
             <MediaTimeline
               key={track?.id}
               position={ready ? position : 0}
@@ -487,30 +615,19 @@ function MiniPlayer({
 
 function NowPlaying({
   track,
-  art,
 }: {
   track?: MusicState['queue'][number]
-  art?: string
 }) {
   return (
-    <>
-      <div className="record-art">
-        {art ? (
-          <img src={art} alt={'Cover for ' + (track?.album || track?.title)} />
-        ) : (
-          <Disc3 strokeWidth={0.65} />
-        )}
-      </div>
-      <div className="record-info">
-        <h2>{track?.title ?? 'Choose your first track'}</h2>
-        <p>
-          {track
-            ? [track.artist || 'Unknown artist', track.album]
-                .filter(Boolean)
-                .join(' · ')
-            : 'Drop audio files here to start a shared queue.'}
-        </p>
-      </div>
-    </>
+    <div className="record-info">
+      <h2>{track?.title ?? 'Choose your first track'}</h2>
+      <p>
+        {track
+          ? [track.artist || 'Unknown artist', track.album]
+              .filter(Boolean)
+              .join(' · ')
+          : 'Drop audio files here to start a shared queue.'}
+      </p>
+    </div>
   )
 }

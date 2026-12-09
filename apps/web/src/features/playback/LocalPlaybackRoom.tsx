@@ -41,12 +41,14 @@ import {
   snapshotDisposition,
 } from './synchronization'
 import SubtitleControls from './SubtitleControls'
+import AmbientVideoGlow from './AmbientVideoGlow'
 
 type Props = {
   roomId: string
   userId: string
   room: RoomSnapshot
   socket: RoomSocket
+  onFocusModeChange?: (active: boolean) => void
 }
 
 type LocalStatus = 'waiting' | 'checking' | 'ready' | 'mismatch' | 'unsupported'
@@ -122,6 +124,7 @@ export default function LocalPlaybackRoom({
   userId,
   room,
   socket,
+  onFocusModeChange,
 }: Props) {
   const isHost = room.hostUserId === userId
   const [mediaState, setMediaState] = useState<MediaState | null>(null)
@@ -161,8 +164,30 @@ export default function LocalPlaybackRoom({
   const videoRef = useRef<HTMLVideoElement>(null)
   const shell = useRef<HTMLDivElement>(null)
   const [cinema, setCinema] = useState(false)
+  const [ambient, setAmbient] = useState(
+    () => localStorage.getItem('afterhours.video.ambient') !== 'off',
+  )
   const [awake, setAwake] = useState(true)
   const hideTimer = useRef<number>()
+  useEffect(() => {
+    onFocusModeChange?.(cinema)
+    if (!cinema) return
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCinema(false)
+    }
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [cinema, onFocusModeChange])
+  useEffect(() => () => onFocusModeChange?.(false), [onFocusModeChange])
+  function toggleAmbient() {
+    const next = !ambient
+    setAmbient(next)
+    try {
+      localStorage.setItem('afterhours.video.ambient', next ? 'on' : 'off')
+    } catch {
+      /* Optional local preference. */
+    }
+  }
   function wake() {
     setAwake(true)
     window.clearTimeout(hideTimer.current)
@@ -722,43 +747,52 @@ export default function LocalPlaybackRoom({
       </div>
 
       <div
-        ref={shell}
-        tabIndex={0}
-        role="group"
-        aria-label="Video player. Space to play or pause, arrows to seek, F for fullscreen."
-        className={`film-shell ${cinema ? 'cinema' : ''} ${!awake && playback?.isPlaying ? 'controls-asleep' : ''}`}
-        onPointerMove={wake}
-        onPointerDown={wake}
-        onFocus={wake}
-        onKeyDown={(e) => {
-          if (e.target !== shell.current || e.altKey || e.ctrlKey || e.metaKey)
-            return
-          wake()
-          if (e.key.toLowerCase() === 'f') {
-            e.preventDefault()
-            void fullscreen()
-          } else if (e.key === 'Escape') setCinema(false)
-          else if (readyToControl && e.key === ' ') {
-            e.preventDefault()
-            togglePlayback()
-          } else if (
-            readyToControl &&
-            ['ArrowLeft', 'ArrowRight'].includes(e.key)
-          ) {
-            e.preventDefault()
-            void sendPlaybackCommand(
-              'seek',
-              Math.max(
-                0,
-                Math.min(
-                  duration,
-                  currentTime + (e.key === 'ArrowLeft' ? -5 : 5),
-                ),
-              ),
-            )
-          }
-        }}
+        className={`film-stage-frame${cinema ? ' is-cinema' : ''}`}
       >
+        {ambient && objectUrl && !cinema && (
+          <AmbientVideoGlow video={videoRef} active={ambient && !cinema} />
+        )}
+        <div
+          ref={shell}
+          tabIndex={0}
+          role="group"
+          aria-label="Video player. Space to play or pause, arrows to seek, F for fullscreen, C for focus mode."
+          className={`film-shell ${cinema ? 'cinema' : ''} ${!awake && playback?.isPlaying ? 'controls-asleep' : ''}`}
+          onPointerMove={wake}
+          onPointerDown={wake}
+          onFocus={wake}
+          onKeyDown={(e) => {
+            if (e.target !== shell.current || e.altKey || e.ctrlKey || e.metaKey)
+              return
+            wake()
+            if (e.key.toLowerCase() === 'f') {
+              e.preventDefault()
+              void fullscreen()
+            } else if (e.key.toLowerCase() === 'c') {
+              e.preventDefault()
+              setCinema((v) => !v)
+            } else if (e.key === 'Escape') setCinema(false)
+            else if (readyToControl && e.key === ' ') {
+              e.preventDefault()
+              togglePlayback()
+            } else if (
+              readyToControl &&
+              ['ArrowLeft', 'ArrowRight'].includes(e.key)
+            ) {
+              e.preventDefault()
+              void sendPlaybackCommand(
+                'seek',
+                Math.max(
+                  0,
+                  Math.min(
+                    duration,
+                    currentTime + (e.key === 'ArrowLeft' ? -5 : 5),
+                  ),
+                ),
+              )
+            }
+          }}
+        >
         <div
           className={`video-stage${dragging ? ' is-dragging' : ''}${!objectUrl ? ' is-empty' : ''}`}
           onDragOver={(event) => {
@@ -925,8 +959,18 @@ export default function LocalPlaybackRoom({
           <VolumeControl key={objectUrl} element={videoRef} />
           <div className="screen-controls">
             <button
-              aria-label="Cinema mode"
-              title="Cinema mode"
+              type="button"
+              aria-label="Ambient light"
+              title="Ambient light"
+              aria-pressed={ambient}
+              onClick={toggleAmbient}
+            >
+              ◌
+            </button>
+            <button
+              type="button"
+              aria-label="Focus mode"
+              title="Focus mode (C)"
               aria-pressed={cinema}
               onClick={() => setCinema(!cinema)}
             >
@@ -934,6 +978,7 @@ export default function LocalPlaybackRoom({
             </button>
             {document.pictureInPictureEnabled && (
               <button
+                type="button"
                 title="Picture-in-picture"
                 aria-label="Picture-in-picture"
                 disabled={!objectUrl}
@@ -944,7 +989,8 @@ export default function LocalPlaybackRoom({
             )}
             {document.fullscreenEnabled && (
               <button
-                title="Fullscreen"
+                type="button"
+                title="Fullscreen (F)"
                 aria-label="Fullscreen"
                 onClick={() => void fullscreen()}
               >
@@ -953,6 +999,7 @@ export default function LocalPlaybackRoom({
             )}
           </div>
         </div>
+      </div>
       </div>
       <div className="film-tools">
         <SyncIndicator>

@@ -1,5 +1,16 @@
 # Testing
 
+## Frontend redesign checks
+
+- Check the landing form at desktop and phone widths, including keyboard focus, name validation, create and invite-link joining.
+- PixelBlast replaces the ASCII canvas on the landing page. Confirm changing cloud formations without cursor movement, cursor reveal, and expanding click ripples. Form/cat clicks must not start background ripples. Check reduced motion, hidden tabs, and WebGL-unavailable fallback.
+- Drag the cat with mouse and touch, release outside its original bounds, cancel a drag, resize the viewport, and reload. Verify clamped/persisted position, short-click petting versus actual dragging, arrow-key positioning, eye following, variable blinking, and Cat off/on. Autonomous walks must stop before controls.
+- In a room, switch repeatedly between Watch and Music and confirm that the original media elements and playback continue. Check host-only video controls and participant readiness.
+- Try album artwork that is white, black, saturated, highly detailed and absent. Text and controls should remain readable; artwork remains local.
+- Try the optional ambient video light with bright, dark and quickly changing scenes. It must stay outside the picture and leave subtitles readable; turn it off to compare.
+- Check the cat toggle, reduced-motion setting, fullscreen and background-tab behavior. No decorative control should cover the player or the room-entry fields.
+- Use two browser sessions with matching local audio, video and subtitle files to verify synchronization, seeking, reconnection and explicit room exit. Automated tests do not establish real browser playback synchronization.
+
 Run `npm run test` for workspace Vitest suites. The web suite tests file capability checks, sampled fingerprints, media matching, subtitle SRT/VTT parsing, conversion, invalid timestamps, cue ordering, offsets, file matching and Blob URL cleanup, server clock offset, drift correction, revision rejection and room entry. The server suite tests in-memory state transitions and a local Socket.IO server for host readiness, media/subtitle selection, invalid payloads, host authorization, participant readiness, stale subtitle revisions and late-join synchronization. Contracts tests validate room, media, playback and subtitle payloads. The health endpoint test uses Supertest.
 
 These are automated unit and Socket.IO protocol tests. They do not decode real video files or prove cross-browser playback timing. Use this manual check before release:

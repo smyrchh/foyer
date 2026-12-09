@@ -2,6 +2,12 @@
 
 This document records the approved architecture and distinguishes implemented behavior from remaining plans.
 
+## Local visual interactions
+
+The landing hero uses the upstream React Bits PixelBlast JavaScript renderer with a typed React boundary and accompanying license notice. One WebGL canvas handles clouds, cursor trails and ripples; global pointer listeners leave form and companion controls interactive. Reduced-motion changes are observed, and rendering stops while hidden/offscreen. No ASCII canvas is mounted alongside it.
+
+RoomCat owns local pose, gaze and position separately from room playback. Pointer capture and a movement threshold distinguish dragging from petting. Position and enabled state are local preferences. Autonomous walks check interactive element bounds; keyboard arrows provide an alternative to dragging. None of these interactions emit room events.
+
 ## Current implementation status (Phase 1)
 
 Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM synchronization and local SRT/WebVTT subtitles are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback and subtitle room state use in-memory server state. Automated parser, URL-lifecycle, state-store and Socket.IO tests exist; two isolated Chrome contexts have exercised WebM synchronization and active native SRT cues. Other browser engines still need verification.
