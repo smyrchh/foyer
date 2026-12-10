@@ -1,5 +1,9 @@
 # Testing
 
+## Automated browser foundation
+
+Run `npm run test:e2e` after `npx playwright install chromium`. See [e2e/README.md](e2e/README.md) for setup, scenarios, CI, fixture boundaries, and the optional dedicated Supabase run. This suite exercises real Chromium decoding and native captions with independent browser contexts and the real Socket.IO backend. Its default Supabase HTTP fixture does not verify PostgreSQL/RLS/lease behavior. The historical verification notes below describe earlier checks; the committed browser suite now makes the core video scenarios repeatable.
+
 ## Frontend redesign checks
 
 - Check the landing form at desktop and phone widths, including keyboard focus, name validation, create and invite-link joining.

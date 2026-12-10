@@ -15,4 +15,20 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run typecheck:e2e
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-failure-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
       - run: npm run build
+        env:
+          # Validate compilation without production credentials. These assets are not deployed.
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: build-only-placeholder
+          VITE_SOCKET_URL: https://api.example.invalid
