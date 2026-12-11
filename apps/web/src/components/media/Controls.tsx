@@ -31,11 +31,15 @@ export function MediaTimeline({
   position,
   duration,
   onSeek,
+  onSeekStart,
+  onSeekCancel,
   disabled = false,
 }: {
   position: number
   duration: number
   onSeek: (n: number) => void
+  onSeekStart?: () => void
+  onSeekCancel?: () => void
   disabled?: boolean
 }) {
   const [draft, setDraft] = useState<number | null>(null)
@@ -52,12 +56,16 @@ export function MediaTimeline({
         step={0.1}
         disabled={disabled || !duration}
         value={current}
+        onPointerDown={onSeekStart}
+        onKeyDown={(e) => {
+          if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') onSeekStart?.()
+        }}
         onChange={(e) => setDraft(e.target.valueAsNumber)}
         onPointerUp={(e) => {
           onSeek(e.currentTarget.valueAsNumber)
           setDraft(null)
         }}
-        onPointerCancel={() => setDraft(null)}
+        onPointerCancel={() => { setDraft(null); onSeekCancel?.() }}
         onBlur={() => setDraft(null)}
         onKeyUp={(e) => {
           if (draft !== null) {

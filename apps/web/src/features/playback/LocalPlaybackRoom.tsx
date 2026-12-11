@@ -221,6 +221,7 @@ export default function LocalPlaybackRoom({
   const clockOffsetRef = useRef(0)
   const retiredSessions = useRef(new Set<string | undefined>())
   const remoteApplyRef = useRef(false)
+  const pendingLocalSeekRef = useRef(false)
   const lastReportedRef = useRef('')
   const playerCanPlayRef = useRef(false)
   const preparedSelectionRef = useRef<string | null>(null)
@@ -256,7 +257,7 @@ export default function LocalPlaybackRoom({
     [],
   )
 
-  const reconcilePlayback = useCallback((next: PlaybackState) => {
+  const reconcilePlayback = useCallback((next: PlaybackState, periodic = false) => {
     const video = videoRef.current
     const media = mediaStateRef.current?.media
     if (
@@ -274,10 +275,13 @@ export default function LocalPlaybackRoom({
     )
     const correction = driftCorrection(video.currentTime, expected)
     remoteApplyRef.current = true
-    if (
+    const shouldSeek =
       correction.kind === 'seek' ||
       (!next.isPlaying && correction.kind === 'rate')
-    )
+    // Periodic snapshots can arrive while a user is dragging or while the host's
+    // seek command is in flight. Leave the decoder alone until that command has
+    // an authoritative revision; the next periodic sync resumes drift correction.
+    if (shouldSeek && (!periodic || !video.seeking) && !pendingLocalSeekRef.current)
       video.currentTime = expected
     if (correction.kind === 'rate' && next.isPlaying) {
       video.playbackRate = correction.playbackRate
@@ -326,11 +330,12 @@ export default function LocalPlaybackRoom({
         playbackRef.current = next
         setPlayback(next)
       }
+      if (pendingLocalSeekRef.current && isHost) return true
       if (periodic || disposition !== 'reconcile')
-        reconcilePlayback(playbackRef.current!)
+        reconcilePlayback(playbackRef.current!, periodic)
       return true
     },
-    [roomId, reconcilePlayback],
+    [isHost, roomId, reconcilePlayback],
   )
 
   const applyCurrentPlayback = useCallback(() => {
@@ -732,6 +737,10 @@ export default function LocalPlaybackRoom({
       setError(result.error.message)
       applyCurrentPlayback()
     } else applyRemotePlayback(result.value)
+    if (action === 'seek') {
+      pendingLocalSeekRef.current = false
+      applyCurrentPlayback()
+    }
   }
 
   function togglePlayback() {
@@ -1004,6 +1013,11 @@ export default function LocalPlaybackRoom({
               position={currentTime}
               duration={duration}
               disabled={!readyToControl}
+              onSeekStart={() => { pendingLocalSeekRef.current = true }}
+              onSeekCancel={() => {
+                pendingLocalSeekRef.current = false
+                applyCurrentPlayback()
+              }}
               onSeek={(n) => void sendPlaybackCommand('seek', n)}
             />
             <VolumeControl key={objectUrl} element={videoRef} />
