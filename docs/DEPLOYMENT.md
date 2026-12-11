@@ -16,13 +16,11 @@ GitHub main --> production builds; other branches --> previews/CI
 
 The browser has only the Supabase project URL and publishable key. Socket.IO
 validates Supabase access tokens on the server. `SUPABASE_SECRET_KEY` stays in
-Render and is never prefixed with `VITE_`. PostgreSQL stores room metadata and
-membership leases. Active room connections, media selection, subtitle
-readiness, and playback state live in the single Node process. A process restart
-or free-service sleep clears active media/playback state; reconnecting clients
-must restore their room session and reselect local media/subtitles as needed.
-There is no persistent local-file dependency, media upload, Redis adapter, or
-distributed playback state.
+Render and is never prefixed with `VITE_`. PostgreSQL stores room metadata, membership leases, and versioned media playback recovery snapshots. The Node process still validates and orders live playback commands; accepted host changes are checkpointed through server-only compare-and-swap RPCs, with a 30-second checkpoint while playing. A process restart recovers media identity, subtitle selection metadata, playback revision, and projected position. Presence, readiness, local files, subtitle bytes/cues, and object URLs remain transient. Each browser must reselect local media after a page refresh. No media upload, Redis adapter, or distributed live event system is used.
+
+## Applying playback recovery migrations
+
+The new playback recovery migrations must be applied to the intended Supabase project before deploying the matching backend. Apply them through the normal Supabase migration workflow (`supabase db push`) after reviewing the SQL and target project. They create an RLS protected snapshot table and server-only RPCs. No production database changes were made during this implementation. Do not call the RPCs from the frontend; the Render service role is the only intended caller.
 
 ## Runtime and workspace commands
 
@@ -92,7 +90,7 @@ settings before confirming. Its configuration is:
 | Root directory | `.`                                            |
 | Runtime        | Node.js (`22.23.4` via `.node-version`)        |
 | Plan           | Free, as requested                             |
-| Build command  | `npm ci && npm run build:server`               |
+| Build command  | `npm ci --include=dev && npm run build:server` |
 | Start command  | `npm run start --workspace @afterhours/server` |
 | Health check   | `/health`                                      |
 | Branch         | `main`                                         |
@@ -204,6 +202,7 @@ migration.
 - **Migration history differs:** run `npx supabase migration list --remote`,
   compare the SQL schema and history, and reconcile intentionally before any
   `db push`.
-- **Active viewing state disappears:** the current playback/subtitle state is
-  process memory. A restart, free-tier sleep, or deployment clears it; persistent
-  playback recovery is outside the current implementation.
+- **Active viewing state does not recover:** confirm the two playback recovery
+  migrations are present in remote history and that Render has the correct
+  `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Readiness and local File selections
+  are temporary and must be reported again by each browser.

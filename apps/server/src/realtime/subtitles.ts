@@ -1,3 +1,4 @@
+import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
   ClientToServerEvents,
   FeatureAck,
@@ -88,7 +89,10 @@ export function registerSubtitleEvents(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   loadRoom: LoadRoom,
   store: SubtitleStateStore = subtitleStateStore,
+  recovery?: PlaybackRecovery,
 ) {
+  const transact = (id: string, fn: () => Promise<void>) =>
+    recovery ? recovery.run(id, fn) : fn()
   io.on('connection', (rawSocket) => {
     const socket = rawSocket as SubtitleSocket
     socket.on('subtitle:select', async (input, acknowledge) => {
@@ -103,17 +107,20 @@ export function registerSubtitleEvents(
           new SubtitleOperationError('SUBTITLE_NOT_CURRENT'),
         )
       try {
-        const room = await authorize(socket, parsed.data.roomId, loadRoom)
-        if (room.hostUserId !== socket.data.userId)
-          throw new SubtitleOperationError('NOT_HOST')
-        const state = store.select(
-          room,
-          parsed.data.mediaId,
-          parsed.data.subtitle,
-        )
-        if (!state) throw new SubtitleOperationError('SUBTITLE_NOT_CURRENT')
-        io.to(room.roomId).emit('subtitle:state', state)
-        ack({ ok: true, value: state })
+        await transact(parsed.data.roomId, async () => {
+          const room = await authorize(socket, parsed.data.roomId, loadRoom)
+          if (room.hostUserId !== socket.data.userId)
+            throw new SubtitleOperationError('NOT_HOST')
+          const state = store.select(
+            room,
+            parsed.data.mediaId,
+            parsed.data.subtitle,
+          )
+          if (!state) throw new SubtitleOperationError('SUBTITLE_NOT_CURRENT')
+          await recovery?.save(room.roomId, socket.data.userId)
+          io.to(room.roomId).emit('subtitle:state', state)
+          ack({ ok: true, value: state })
+        })
       } catch (error) {
         respond(socket, ack, error)
       }
@@ -131,17 +138,19 @@ export function registerSubtitleEvents(
           new SubtitleOperationError('SUBTITLE_NOT_CURRENT'),
         )
       try {
-        const room = await authorize(socket, parsed.data.roomId, loadRoom)
-        const state = store.setReadiness(
-          room,
-          socket.data.userId,
-          parsed.data.subtitleId,
-          parsed.data.revision,
-          parsed.data.status,
-        )
-        if (!state) throw new SubtitleOperationError('SUBTITLE_NOT_CURRENT')
-        io.to(room.roomId).emit('subtitle:state', state)
-        ack({ ok: true, value: state })
+        await transact(parsed.data.roomId, async () => {
+          const room = await authorize(socket, parsed.data.roomId, loadRoom)
+          const state = store.setReadiness(
+            room,
+            socket.data.userId,
+            parsed.data.subtitleId,
+            parsed.data.revision,
+            parsed.data.status,
+          )
+          if (!state) throw new SubtitleOperationError('SUBTITLE_NOT_CURRENT')
+          io.to(room.roomId).emit('subtitle:state', state)
+          ack({ ok: true, value: state })
+        })
       } catch (error) {
         respond(socket, ack, error)
       }

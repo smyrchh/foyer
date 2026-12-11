@@ -10,7 +10,7 @@ RoomCat owns local pose, gaze and position separately from room playback. Pointe
 
 ## Current implementation status (Phase 1)
 
-Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM synchronization and local SRT/WebVTT subtitles are implemented. The user-confirmed room migration is applied and the Phase 1 room flow was live-tested. Playback and subtitle room state use in-memory server state. Automated parser, URL-lifecycle, state-store and Socket.IO tests exist; two isolated Chrome contexts have exercised WebM synchronization and active native SRT cues. Other browser engines still need verification.
+Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM/MKV synchronization and local SRT/WebVTT subtitles are implemented. Room metadata and media playback recovery snapshots are stored in Supabase. The room snapshot migration is applied locally and the production schema is unchanged. Automated parser, remux, recovery, state-store and Socket.IO tests exist; two isolated Chrome contexts have exercised MKV remuxing, synchronized playback, captions and recovery after a hard backend restart.
 
 ## Approved technology
 
@@ -38,7 +38,7 @@ Anonymous authentication, room management, the first Supabase migration, Socket.
 - npm workspaces manage `apps/web`, `apps/server`, and `packages/contracts` as one repository with shared dependency management and local package linking.
 - `packages/contracts` owns shared Zod schemas and TypeScript event types so client and server use the same wire contract.
 - Cloudflare Pages hosts the frontend.
-- Render runs the separate WebSocket-capable Node.js backend; the service is configured as a single instance with in-memory live playback state.
+- Render runs the separate WebSocket-capable Node.js backend; one process owns live room commands while Supabase stores recovery checkpoints.
 - Supabase provides managed authentication and persistence.
 
 ## System ownership
@@ -46,7 +46,7 @@ Anonymous authentication, room management, the first Supabase migration, Socket.
 | Concern                                  | Owner                     | Responsibility                                                                                                                                                                             |
 | ---------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | User identity                            | Supabase Auth             | Issues anonymous identities and signed JWTs. The server derives the user ID from a validated JWT; it does not trust a client-supplied user ID.                                             |
-| Persistent room data                     | PostgreSQL                | Stores room metadata and member leases through privileged RPCs. PostgreSQL remains the designated recovery-snapshot owner, but local playback snapshots are not implemented in this phase. |
+| Persistent room data                     | PostgreSQL                | Stores room metadata, member leases, and versioned playback recovery snapshots through server-only RPCs. |
 | Live connections and presence            | Socket.IO server          | Tracks connected sockets and online participants. Presence is live connection state, not durable identity or room metadata.                                                                |
 | Host authorization and accepted commands | Node.js server            | Verifies permissions and validates commands before changing canonical state.                                                                                                               |
 | Canonical live playback state            | Node.js process           | Holds the authoritative in-memory state while the process is running and assigns revisions/server timestamps to accepted changes.                                                          |
@@ -58,7 +58,7 @@ Anonymous authentication, room management, the first Supabase migration, Socket.
 Keep three representations distinct:
 
 1. **Authoritative live state:** Node process memory; used to validate and serialize live room commands.
-2. **Persistent recovery snapshot:** PostgreSQL is the approved owner for room recovery snapshots. The current implementation persists room metadata and membership leases only; local media metadata, readiness, and playback snapshots are not written in this phase.
+2. **Persistent recovery snapshot:** PostgreSQL is the approved owner for room recovery snapshots. PostgreSQL stores room metadata, membership leases, and versioned playback recovery snapshots. Snapshot writes use an atomic version compare-and-swap RPC.
 3. **Rendered client state:** UI projection received from server events and snapshots. It is never authoritative for permissions, capacity, or accepted playback commands.
 
 ### Lifecycle cases
@@ -66,13 +66,13 @@ Keep three representations distinct:
 Current lifecycle behavior:
 
 - **Participant disconnects:** A 20-second database membership grace applies; the server removes that user's media readiness when their last Socket.IO connection drops. A returning client re-joins and re-reports readiness if its local `File` object still exists.
-- **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. The media/playback state stays in Node memory; an absent host cannot issue commands. A host returning after a full refresh must select its local file again.
-- **Backend restarts:** Room records remain in PostgreSQL, but in-memory media metadata, readiness and playback state are lost. Participants must select media again; no playback snapshot restoration exists yet.
-- **Subtitle lifecycle:** The host-selected subtitle metadata, track revision and per-user subtitle readiness live in Node memory. Replacing media clears the room subtitle. A browser refresh requires local video/subtitle files to be selected again; playback time itself remains governed only by the video element and canonical playback state.
+- **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. Playback metadata and position survive. Readiness and local file handles do not; the host must reselect/match the original local file before issuing playback commands.
+- **Backend restarts:** Room and playback metadata recover from PostgreSQL. Playing position is projected from its server timestamp. Clients retain local file/blob URLs across a process restart while the page remains open; after a page refresh, each participant reselects the original local file and reports readiness. Old-process commands are rejected by server-session identity.
+- **Subtitle lifecycle:** The host-selected subtitle metadata and revision are in the recovery snapshot; per-user readiness, cue text, files, and local URLs remain in each browser. Replacing media clears the room subtitle. After a browser refresh, participants select their local subtitle files again.
 - **Late participant joins:** After joining, the client requests `playback:sync`; the server returns media metadata/readiness and the canonical playback state. The late participant must choose and match a local copy before playback is applied.
 - **Two simultaneous join attempts:** PostgreSQL `join_room` locks the room and enforces the three-person capacity atomically.
 
-Rooms expire after 12 hours. Membership leases renew periodically; further cleanup/retention policy remains a deployment concern.
+Rooms expire after 12 hours. Recovery RPCs reject expired or closed rooms. The snapshot row cascades when its room is deleted; room lifecycle expiry and membership leases remain owned by the existing room-management database functions.
 
 ## Security model
 
@@ -139,13 +139,13 @@ npm workspaces provide one repository-level dependency graph, consistent scripts
 ## Open decisions
 
 - Render deployment region and long-term plan; initial deployment preparation uses the requested free tier.
-- How media/playback should be recovered or reset after a backend restart; current state is intentionally memory-only.
+- Snapshot retention and recovery behavior after an expired room; recovery RPCs currently reject expired rooms.
 - Room cleanup scheduling for records that expire without another room operation.
 - Exact invitation-token model and revocation behavior.
 - Rate-limit values and enforcement storage.
 - Protocol versioning and command idempotency across duplicate user clicks.
 - Whether durable room settings beyond minimal metadata are needed.
-- Detailed RLS policies and whether trusted server access ever requires a service-role credential.
+- The Render service-role credential is required for the server-only recovery RPCs; it is never exposed to clients.
 
 ## Independent music and video sessions
 
@@ -153,6 +153,13 @@ The application shell owns the authenticated room socket across the landing, wat
 
 Video snapshots carry a process UUID, `serverSessionId`. A later revision replaces canonical state. A snapshot at the same revision still reconciles the decoder against projected server time. Older snapshots are ignored. A changed process UUID resets the local selection and revision history, even when the new revision is zero.
 
-Music uses three authenticated requests on the existing socket. `music:sync` returns the queue, transport state, readiness and server time. `music:ready` reports the caller's readiness for a specific queue entry. `music:command` accepts queue or transport edits from any current member. The server checks socket membership and an open room snapshot, validates strict Zod inputs, and broadcasts accepted changes through `music:state`. The music store has its own revision for edits and a sequence number that also orders readiness updates. Competing edits against the same revision require the losing caller to retry. Shuffle reorders the queue once on the server. Repeat supports off, one and all. Natural completion is reported by a ready decoder and checked against the authoritative position and revision.
+Music uses three authenticated requests on the existing socket. `music:sync` returns the queue, transport state, readiness and server time. `music:ready` reports the caller's readiness for a specific queue entry. `music:command` accepts queue or transport edits from any current member. The server checks socket membership, validates strict Zod inputs, and broadcasts accepted changes through `music:state`. The music store has its own revision for edits and a sequence number that also orders readiness updates. Competing edits against the same revision require the losing caller to retry. Shuffle reorders the queue once on the server. Repeat supports off, one and all. Natural completion is reported by a ready decoder and checked against the authoritative position and revision.
 
 Queue entries have distinct IDs even when they reference the same file. Local matching uses the existing sampled digest and a half-second duration tolerance. Only the bounded title, artist, album, duration and fingerprint are submitted with additions. Audio bytes, cover images, local paths, volume and the analyser remain in the browser. The session holds up to 100 entries with up to 32 additions per command. The queue resets on server restart.
+
+
+## Video recovery snapshots and local Matroska files
+
+`playback_snapshots` stores a versioned JSON snapshot for each open room. The Render server serializes operations per room, reloads the current database version, applies the existing playback/subtitle state stores, then saves accepted host changes with compare-and-swap. A database rejection rolls back the in-memory operation before any success broadcast. Playback commands and media/subtitle selection are checkpointed immediately; while playing, sync requests checkpoint projected position at most once per 30 seconds. Browser sync still runs every five seconds for drift correction. Server timestamps project playing position across downtime, while ready reports, presence, files, paths, subtitle cue contents and Blob URLs remain transient. Expired rooms are rejected by both recovery RPCs; snapshot rows cascade when room rows are deleted.
+
+The browser fingerprints the originally selected file using its size and first/last 64 KiB samples. That identity is shared between participants even if each browser remuxes its own copy. Matroska EBML headers and track descriptors are inspected with bounded Blob slices. Compatible tracks are copied without re-encoding into WebM (VP8/VP9/AV1 with Opus/Vorbis) or fragmented MP4 (browser-supported codecs such as H.264/AAC) using Mediabunny and a disk-backed OPFS target. Native playback is used only after a media decode probe. Unsupported codecs are rejected with guidance; no transcoding or server upload occurs. Embedded subtitle tracks are reported but the existing external local SRT/VTT workflow remains the supported caption path. Browser codec support, OPFS storage quota and device resources limit MKV compatibility.

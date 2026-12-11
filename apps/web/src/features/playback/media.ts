@@ -1,4 +1,7 @@
-import type { LocalMediaMetadata, RoomMediaMetadata } from '@afterhours/contracts'
+import type {
+  LocalMediaMetadata,
+  RoomMediaMetadata,
+} from '@afterhours/contracts'
 
 const CHUNK_BYTES = 64 * 1024
 
@@ -6,7 +9,8 @@ function readBlob(blob: Blob): Promise<ArrayBuffer> {
   if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer()
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected file.'))
+    reader.onerror = () =>
+      reject(reader.error ?? new Error('Could not read the selected file.'))
     reader.onload = () => {
       if (reader.result instanceof ArrayBuffer) resolve(reader.result)
       else reject(new Error('Could not read the selected file.'))
@@ -15,9 +19,12 @@ function readBlob(blob: Blob): Promise<ArrayBuffer> {
   })
 }
 
-export function supportedVideoMime(file: File): 'video/mp4' | 'video/webm' | null {
-  if (file.type === 'video/mp4' || file.type === 'video/webm') return file.type
+export function supportedVideoMime(
+  file: File,
+): LocalMediaMetadata['mimeType'] | null {
   const extension = file.name.split('.').pop()?.toLowerCase()
+  if (extension === 'mkv') return 'video/x-matroska'
+  if (file.type === 'video/mp4' || file.type === 'video/webm') return file.type
   if (extension === 'mp4') return 'video/mp4'
   if (extension === 'webm') return 'video/webm'
   return null
@@ -32,18 +39,22 @@ export async function fingerprintFile(file: File): Promise<string> {
   )
   const size = new ArrayBuffer(8)
   new DataView(size).setBigUint64(0, BigInt(file.size))
-  const sample = new Uint8Array(size.byteLength + first.byteLength + last.byteLength)
+  const sample = new Uint8Array(
+    size.byteLength + first.byteLength + last.byteLength,
+  )
   sample.set(new Uint8Array(size), 0)
   sample.set(first, size.byteLength)
   sample.set(last, size.byteLength + first.byteLength)
   const digest = await globalThis.crypto.subtle.digest('SHA-256', sample)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
 }
 
 export async function createFileMetadata(
   file: File,
   durationSeconds: number,
-  mimeType: 'video/mp4' | 'video/webm',
+  mimeType: LocalMediaMetadata['mimeType'],
 ): Promise<LocalMediaMetadata> {
   if (file.size <= 0 || !Number.isSafeInteger(file.size))
     throw new Error('This video file is empty or too large to inspect safely.')
@@ -71,6 +82,7 @@ export function mediaMatches(
     local.sizeBytes === host.sizeBytes &&
     local.mimeType === host.mimeType &&
     local.fingerprint === host.fingerprint &&
-    Math.abs(local.durationSeconds - host.durationSeconds) <= durationToleranceSeconds
+    Math.abs(local.durationSeconds - host.durationSeconds) <=
+      durationToleranceSeconds
   )
 }

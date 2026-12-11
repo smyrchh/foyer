@@ -21,6 +21,7 @@ const users = new Map<
   string,
   { id: string; aud: string; role: string; is_anonymous: boolean }
 >()
+const snapshots = new Map<string, { version: number; snapshot: unknown }>()
 const rooms = new Map<string, RoomSnapshot>()
 app.get('/health', (_req, res) => {
   res.json({ fixture: true })
@@ -84,6 +85,21 @@ app.post('/rest/v1/rpc/:operation', (req, res) => {
     return
   }
   const member = room.participants.find((p) => p.userId === userId)
+  if (operation === 'load_playback_snapshot') {
+    res.json(snapshots.get(roomId) ?? null)
+    return
+  }
+  if (operation === 'save_playback_snapshot') {
+    const previous = snapshots.get(roomId)
+    if ((previous?.version ?? 0) !== req.body.p_version) {
+      fail('STALE_SNAPSHOT')
+      return
+    }
+    const version = req.body.p_version + 1
+    snapshots.set(roomId, { version, snapshot: req.body.p_snapshot })
+    res.json(version)
+    return
+  }
   switch (operation) {
     case 'join_room':
       if (room.status !== 'open') {

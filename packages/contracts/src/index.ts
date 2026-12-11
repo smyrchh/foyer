@@ -21,7 +21,7 @@ export const roomSyncSchema = z.object({ roomId: roomIdSchema })
 export const localMediaSchema = z.object({
   filename: z.string().min(1).max(255),
   sizeBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  mimeType: z.enum(['video/mp4', 'video/webm']),
+  mimeType: z.enum(['video/mp4', 'video/webm', 'video/x-matroska']),
   durationSeconds: z
     .number()
     .finite()
@@ -43,6 +43,7 @@ export const playbackCommandSchema = z.discriminatedUnion('action', [
     roomId: roomIdSchema,
     mediaId: z.string().uuid(),
     expectedRevision: z.number().int().nonnegative(),
+    serverSessionId: z.string().optional(),
     action: z.literal('play'),
     positionSeconds: z.number().finite().nonnegative(),
   }),
@@ -50,6 +51,7 @@ export const playbackCommandSchema = z.discriminatedUnion('action', [
     roomId: roomIdSchema,
     mediaId: z.string().uuid(),
     expectedRevision: z.number().int().nonnegative(),
+    serverSessionId: z.string().optional(),
     action: z.literal('pause'),
     positionSeconds: z.number().finite().nonnegative(),
   }),
@@ -57,6 +59,7 @@ export const playbackCommandSchema = z.discriminatedUnion('action', [
     roomId: roomIdSchema,
     mediaId: z.string().uuid(),
     expectedRevision: z.number().int().nonnegative(),
+    serverSessionId: z.string().optional(),
     action: z.literal('seek'),
     positionSeconds: z.number().finite().nonnegative(),
   }),
@@ -131,6 +134,7 @@ export type MediaState = {
   participants: MediaReadiness[]
 }
 export type PlaybackState = {
+  playbackRate?: number
   serverSessionId?: string
   roomId: RoomId
   mediaId: string | null

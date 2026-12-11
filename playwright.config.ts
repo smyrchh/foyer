@@ -50,7 +50,7 @@ export default defineConfig({
         ]
       : []),
     {
-      command: 'node --import tsx apps/server/src/index.ts',
+      command: 'node --import tsx e2e/server.ts',
       url: 'http://127.0.0.1:4311/health',
       reuseExistingServer: false,
       env: {

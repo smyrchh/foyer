@@ -2,6 +2,90 @@ import { test, expect } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { RoomSnapshot } from '@afterhours/contracts'
 
+test('durable snapshots reject concurrent and stale saves and expired rooms', async () => {
+  const options = { auth: { persistSession: false, autoRefreshToken: false } }
+  const admin = createClient(
+    process.env.E2E_SUPABASE_URL!,
+    process.env.E2E_SUPABASE_SECRET_KEY!,
+    options,
+  )
+  const client = createClient(
+    process.env.E2E_SUPABASE_URL!,
+    process.env.E2E_SUPABASE_PUBLISHABLE_KEY!,
+    options,
+  )
+  const signed = await client.auth.signInAnonymously()
+  expect(signed.error).toBeNull()
+  const id = signed.data.user!.id
+  try {
+    const created = await admin.rpc('create_room', {
+      p_user_id: id,
+      p_username: 'Snapshot host',
+    })
+    expect(created.error).toBeNull()
+    const roomId = (created.data as RoomSnapshot).roomId
+    const snapshot = {
+      media: null,
+      playback: {
+        roomId,
+        mediaId: null,
+        positionSeconds: 0,
+        isPlaying: false,
+        playbackRate: 1,
+        revision: 0,
+        updatedAt: Date.now(),
+      },
+      subtitle: { mediaId: null, subtitle: null, revision: 0 },
+    }
+    const args = {
+      p_room_id: roomId,
+      p_version: 0,
+      p_snapshot: snapshot,
+      p_user_id: id,
+      p_host_command: true,
+    }
+    const replies = await Promise.all([
+      admin.rpc('save_playback_snapshot', args),
+      admin.rpc('save_playback_snapshot', args),
+    ])
+    expect(replies.filter((r) => !r.error)).toHaveLength(1)
+    expect(replies.find((r) => r.error)?.error?.message).toBe('STALE_SNAPSHOT')
+    expect(
+      (await admin.rpc('save_playback_snapshot', args)).error?.message,
+    ).toBe('STALE_SNAPSHOT')
+    const recovered = await admin.rpc('load_playback_snapshot', {
+      p_room_id: roomId,
+    })
+    expect(recovered.error).toBeNull()
+    expect(recovered.data).toMatchObject({ version: 1, snapshot })
+    expect(
+      (await client.from('playback_snapshots').select('*')).error?.code,
+    ).toBe('42501')
+    expect(
+      (await client.rpc('load_playback_snapshot', { p_room_id: roomId })).error
+        ?.code,
+    ).toBe('42501')
+    expect(
+      (
+        await admin
+          .from('rooms')
+          .update({ expires_at: new Date(Date.now() - 1000).toISOString() })
+          .eq('id', roomId)
+      ).error,
+    ).toBeNull()
+    expect(
+      (await admin.rpc('load_playback_snapshot', { p_room_id: roomId })).error
+        ?.message,
+    ).toBe('ROOM_EXPIRED')
+    expect(
+      (await admin.rpc('save_playback_snapshot', { ...args, p_version: 1 }))
+        .error?.message,
+    ).toBe('ROOM_EXPIRED')
+  } finally {
+    expect((await admin.auth.admin.deleteUser(id)).error).toBeNull()
+  }
+})
+
 // Only selected by the real-Supabase configuration; never runs against the HTTP double.
 test('PostgreSQL atomically limits concurrent joins and denies direct client access', async () => {
   const url = process.env.E2E_SUPABASE_URL!

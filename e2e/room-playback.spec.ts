@@ -386,3 +386,72 @@ test('server rejects unauthenticated, outside-room and non-host commands', async
     socket.disconnect()
   }
 })
+
+test('matching original MKV files and captions survive a backend crash', async ({
+  participants,
+  request,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  const mkv = resolve('e2e/fixtures/sample.mkv')
+  await host.getByLabel('Choose or replace local video').setInputFiles(mkv)
+  await ready(host)
+  await viewer.getByLabel('Choose your local copy').setInputFiles(mkv)
+  await ready(viewer)
+  for (const page of [host, viewer]) {
+    await page.getByText('Subtitles & appearance', { exact: true }).click()
+    await page
+      .getByLabel('Choose local subtitle file', { exact: true })
+      .setInputFiles(captionsFile)
+    await expect(page.locator('.local-readiness')).toContainText(
+      'Subtitles ready',
+    )
+  }
+  const urls = await Promise.all(
+    [host, viewer].map((page) => page.locator('video').getAttribute('src')),
+  )
+  await seek(host, 16)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(viewer)).toBeGreaterThan(16.5)
+  expect((await request.post('http://127.0.0.1:4312/restart')).ok()).toBe(true)
+  for (const [index, page] of [host, viewer].entries()) {
+    await expect(page.locator('.lobby-actions')).toContainText('Connected', {
+      timeout: 20000,
+    })
+    await ready(page)
+    await expect(page.locator('video')).toHaveAttribute('src', urls[index]!)
+    await expect.poll(() => position(page)).toBeGreaterThan(17)
+    await expect
+      .poll(() =>
+        page.locator('video').evaluate((v: HTMLVideoElement) =>
+          Array.from(v.textTracks[0]?.activeCues ?? [])
+            .map((c) => (c as VTTCue).text)
+            .join(' '),
+        ),
+      )
+      .toContain('second cue')
+  }
+  await expect
+    .poll(async () =>
+      Math.abs((await position(host)) - (await position(viewer))),
+    )
+    .toBeLessThan(1)
+  await host
+    .getByRole('button', { name: 'Pause playback', exact: true })
+    .click()
+  await expect
+    .poll(() =>
+      viewer.locator('video').evaluate((v: HTMLVideoElement) => v.paused),
+    )
+    .toBe(true)
+  await seek(host, 5)
+  await expect.poll(() => position(viewer)).toBeCloseTo(5, 0)
+  // Refresh loses browser file handles, but matching reselection must not replace
+  // the recovered room media or reset its canonical position.
+  await host.reload()
+  await expect(host.locator('.lobby-actions')).toContainText('Connected')
+  await host.getByLabel('Choose or replace local video').setInputFiles(mkv)
+  await ready(host)
+  await expect.poll(() => position(host)).toBeCloseTo(5, 0)
+  await expect.poll(() => position(viewer)).toBeCloseTo(5, 0)
+})

@@ -1,3 +1,6 @@
+import { PlaybackRecovery } from './services/playback-recovery.js'
+import { playbackStateStore } from './realtime/playback.js'
+import { subtitleStateStore } from './services/subtitle-state.js'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import { createApp } from './app.js'
@@ -20,8 +23,23 @@ io.use(async (socket, next) => {
 })
 registerRoomEvents(io)
 registerMusicEvents(io, roomManagement.snapshot)
-registerPlaybackEvents(io, roomManagement.snapshot)
-registerSubtitleEvents(io, roomManagement.snapshot)
+const recovery = new PlaybackRecovery(
+  supabaseAdmin,
+  playbackStateStore,
+  subtitleStateStore,
+)
+registerPlaybackEvents(
+  io,
+  roomManagement.snapshot,
+  playbackStateStore,
+  recovery,
+)
+registerSubtitleEvents(
+  io,
+  roomManagement.snapshot,
+  subtitleStateStore,
+  recovery,
+)
 server.listen(env.port, env.host, () =>
   console.log(`Afterhours server listening on ${env.host}:${env.port}`),
 )

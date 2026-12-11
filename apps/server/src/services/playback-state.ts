@@ -21,6 +21,29 @@ export class PlaybackStateStore {
 
   constructor(private readonly now: () => number = Date.now) {}
 
+  checkpoint(roomId: string): RoomPlayback {
+    return structuredClone(this.get(roomId))
+  }
+  rollback(roomId: string, state: RoomPlayback) {
+    this.rooms.set(roomId, state)
+  }
+
+  restore(
+    roomId: string,
+    media: RoomMediaMetadata | null,
+    playback: PlaybackState,
+  ) {
+    const previous = this.rooms.get(roomId)
+    this.rooms.set(roomId, {
+      media,
+      playback: { ...playback, serverSessionId },
+      readiness:
+        previous?.media?.mediaId === media?.mediaId
+          ? (previous?.readiness ?? new Map())
+          : new Map(),
+    })
+  }
+
   private get(roomId: string): RoomPlayback {
     let state = this.rooms.get(roomId)
     if (!state) {
@@ -31,6 +54,7 @@ export class PlaybackStateStore {
           serverSessionId,
           roomId,
           mediaId: null,
+          playbackRate: 1,
           positionSeconds: 0,
           isPlaying: false,
           revision: 0,
@@ -52,6 +76,26 @@ export class PlaybackStateStore {
         status: state.readiness.get(userId) ?? 'waiting',
       })),
     }
+  }
+
+  checkpointPosition(roomId: string) {
+    const state = this.get(roomId)
+    if (
+      !state.media ||
+      !state.playback.isPlaying ||
+      this.now() - state.playback.updatedAt < 30000
+    )
+      return false
+    state.playback = {
+      ...state.playback,
+      positionSeconds: Math.min(
+        state.media.durationSeconds,
+        state.playback.positionSeconds +
+          Math.max(0, this.now() - state.playback.updatedAt) / 1000,
+      ),
+      updatedAt: this.now(),
+    }
+    return true
   }
 
   playback(roomId: string): PlaybackState {
@@ -103,6 +147,8 @@ export class PlaybackStateStore {
   command(input: PlaybackCommandInput, hostUserId: string): PlaybackState {
     const state = this.get(input.roomId)
     if (!state.media) throw new PlaybackOperationError('MEDIA_NOT_SELECTED')
+    if (input.serverSessionId && input.serverSessionId !== serverSessionId)
+      throw new PlaybackOperationError('STALE_PLAYBACK')
     if (
       state.media.mediaId !== input.mediaId ||
       state.playback.revision !== input.expectedRevision
@@ -119,6 +165,7 @@ export class PlaybackStateStore {
       serverSessionId,
       roomId: input.roomId,
       mediaId: state.media.mediaId,
+      playbackRate: 1,
       positionSeconds,
       isPlaying:
         input.action === 'play'

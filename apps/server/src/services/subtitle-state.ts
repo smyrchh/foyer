@@ -16,6 +16,25 @@ type StoredSubtitleState = {
 export class SubtitleStateStore {
   private readonly rooms = new Map<string, StoredSubtitleState>()
 
+  checkpoint(roomId: string): StoredSubtitleState {
+    return structuredClone(this.get(roomId))
+  }
+  rollback(roomId: string, state: StoredSubtitleState) {
+    this.rooms.set(roomId, state)
+  }
+
+  restore(
+    roomId: string,
+    state: Pick<SubtitleState, 'mediaId' | 'subtitle' | 'revision'>,
+  ) {
+    const previous = this.rooms.get(roomId)
+    this.rooms.set(roomId, {
+      ...state,
+      readiness:
+        previous?.revision === state.revision ? previous.readiness : new Map(),
+    })
+  }
+
   private get(roomId: string): StoredSubtitleState {
     let state = this.rooms.get(roomId)
     if (!state) {
