@@ -18,6 +18,7 @@ const publicKey = live
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
+  testIgnore: live ? [] : ['**/database.spec.ts'],
   timeout: 60_000,
   expect: { timeout: 10_000 },
   workers: 1,

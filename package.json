@@ -13,6 +13,9 @@
     "packages/contracts"
   ],
   "scripts": {
+    "db:local:start": "supabase start --network-id afterhours-local",
+    "db:local:stop": "supabase stop",
+    "test:e2e:local": "node --import tsx e2e/run-local.ts",
     "test:e2e": "npm run build --workspace @afterhours/contracts && playwright test",
     "test:e2e:ui": "npm run test:e2e -- --ui",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json",
@@ -38,6 +41,7 @@
     "eslint-plugin-react-refresh": "^0.4.16",
     "globals": "^15.14.0",
     "prettier": "^3.4.2",
+    "supabase": "^3.6.0",
     "typescript-eslint": "^8.19.0"
   }
 }

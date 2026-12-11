@@ -1,0 +1,54 @@
+// Local development only. Anonymous rate limit supports isolated browser test identities.
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "afterhours-local",
+  "api": {
+    "enabled": true,
+    "port": 54321,
+    "schemas": ["public", "graphql_public"],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 1000,
+  },
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "migrations": {
+      "enabled": true,
+      "schema_paths": [],
+    },
+    "seed": {
+      "enabled": false,
+    },
+  },
+  "studio": {
+    "enabled": true,
+    "port": 54323,
+    "api_url": "http://127.0.0.1",
+  },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://127.0.0.1:4173",
+    "additional_redirect_urls": ["http://localhost:5173"],
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": true,
+    "rate_limit": {
+      "anonymous_users": 1000,
+    },
+  },
+  "realtime": {
+    "enabled": false,
+  },
+  "storage": {
+    "enabled": false,
+  },
+  "local_smtp": {
+    "enabled": false,
+  },
+  "edge_runtime": {
+    "enabled": false,
+  },
+  "analytics": {
+    "enabled": false,
+  },
+}

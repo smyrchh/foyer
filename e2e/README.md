@@ -38,6 +38,8 @@ The browser launch enables autoplay to isolate synchronization from gesture poli
 
 ## Dedicated Supabase integration run
 
+For the Docker-backed local instance, follow [local Supabase setup](../supabase/README.md), including its observed port-binding limitation, and run `npm run test:e2e:local`. This reads local keys automatically and runs the browser suite plus PostgreSQL tests for concurrent joins, denial of direct client table/RPC access, disconnect lease expiry, host transfer and room closure. No production keys are needed. Local failure traces contain disposable local session tokens and should still stay out of Git.
+
 The same suite can use a disposable **non-production** Supabase project instead of the HTTP fixture. Apply `supabase/migrations/202612070001_room_management.sql` and enable Anonymous Sign-ins first. Provide these variables through your shell or CI secret store:
 
 - `E2E_SUPABASE_URL`
@@ -46,7 +48,7 @@ The same suite can use a disposable **non-production** Supabase project instead 
 
 Then run `npm run test:e2e`. All three variables are required when the URL is set. Application `.env` files are not used to choose the test backend, and explicit frontend variables override Vite's local values. The test server receives the secret; the browser receives only the publishable key. Never point this suite at production. It creates anonymous users and room records; explicit leave closes rooms but does not delete their rows or auth accounts. Use a disposable project and its normal retention/cleanup process. Failure traces can contain test session tokens, so treat artifacts from this mode as private.
 
-No dedicated Supabase run was performed during this implementation. Real RLS, leases, concurrent joins and database cleanup still need separate integration coverage before declaring all of Milestone 1 production-verified.
+The suite has now run against Docker Supabase with the actual repository migration. Table/RPC permission checks, concurrent joins, disconnect lease expiry and explicit room closure passed. These permission checks establish denial of direct client access; they are not an exhaustive RLS policy audit. No hosted staging or production run has been performed.
 
 ## Media fixtures
 
@@ -60,10 +62,12 @@ ffmpeg -f lavfi -i testsrc2=size=160x90:rate=12 -t 30 -c:v libvpx -b:v 90k -an e
 
 ## Remaining release checks
 
-Use two physical devices with default autoplay settings and real compatible MP4/WebM files. Check audio output, slow networks, subtitles visually, fullscreen/PiP, mobile controls and browsers besides Chromium. Run the dedicated Supabase mode and check lease expiry, RLS and simultaneous joins against PostgreSQL. The first foundation does not test music queues, decorative interactions, backend restart persistence, or production deployments.
+Use two physical devices with default autoplay settings and real compatible MP4/WebM files. Check audio output, slow networks, subtitles visually, fullscreen/PiP, mobile controls and browsers besides Chromium. Hosted configuration and an exhaustive security audit remain separate checks. The first foundation does not test music queues, decorative interactions, backend restart persistence, or production deployments.
 
 ## Recorded implementation validation
 
 On December 10, 2026, the final local run on macOS with Node 22.23.4 and Playwright 1.65.2 passed all seven Chromium scenarios in 35.2 seconds using the HTTP fixture. The existing Vitest suites passed 54 tests (30 frontend, 20 backend, four contracts). Lint, application and E2E type checks, and the production build passed. The build used placeholder HTTPS endpoints and a public build-only key; these assets are not deployable configuration. Vite retained its existing warning for the approximately 633 kB main JavaScript chunk. GitHub Actions and dedicated Supabase execution were configured but not run remotely. No application source or database migrations changed in this increment.
 
 References: [Playwright browser isolation](https://playwright.dev/docs/browser-contexts), [managed test servers](https://playwright.dev/docs/test-webserver), and [file inputs](https://playwright.dev/docs/input#upload-files).
+
+On December 11, 2026, `npm run test:e2e:local` passed all **nine** tests in **55.9 seconds** against real Docker Supabase (CLI 3.6.0, PostgreSQL 17), using Node 22.23.4. The existing 54 Vitest tests and production build also passed during this local-setup increment. The stack was stopped afterward because of the documented port-binding limitation; data was preserved. Production was not contacted. No application source or migration was changed.
