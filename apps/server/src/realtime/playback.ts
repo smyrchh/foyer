@@ -111,8 +111,8 @@ export function registerPlaybackEvents(
   store = playbackStateStore,
   recovery?: PlaybackRecovery,
 ) {
-  const transact = (id: string, fn: () => Promise<void>) =>
-    recovery ? recovery.run(id, fn) : fn()
+  const transact = (id: string, userId: string, fn: () => Promise<void>) =>
+    recovery ? recovery.run(id, userId, fn) : fn()
   io.on('connection', (rawSocket) => {
     const socket = rawSocket as PlaybackSocket
     socket.on('media:select', async (input, acknowledge) => {
@@ -123,7 +123,7 @@ export function registerPlaybackEvents(
       if (!parsed.success)
         return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorizedRoom(
             socket,
             parsed.data.roomId,
@@ -161,7 +161,7 @@ export function registerPlaybackEvents(
       if (!parsed.success)
         return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorizedRoom(
             socket,
             parsed.data.roomId,
@@ -206,7 +206,7 @@ export function registerPlaybackEvents(
           new PlaybackOperationError('INVALID_COMMAND'),
         )
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorizedRoom(
             socket,
             parsed.data.roomId,
@@ -241,7 +241,7 @@ export function registerPlaybackEvents(
         return
       }
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorizedRoom(
             socket,
             parsed.data.roomId,

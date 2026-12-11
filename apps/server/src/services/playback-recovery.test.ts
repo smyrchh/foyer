@@ -45,7 +45,7 @@ describe('durable playback recovery', () => {
     const subtitles = new SubtitleStateStore()
     const recovery = new PlaybackRecovery(databaseState.db, video, subtitles)
     let mediaId = ''
-    await recovery.run(roomId, async () => {
+    await recovery.run(roomId, 'host', async () => {
       mediaId = video.selectMedia(roomId, media, 'host').media.mediaId
       subtitles.setMedia(roomId, mediaId)
       video.setReadiness(roomId, 'host', mediaId, 'ready')
@@ -68,7 +68,7 @@ describe('durable playback recovery', () => {
       new SubtitleStateStore(),
     )
     now = 41000
-    await restarted.run(roomId, async () => {
+    await restarted.run(roomId, 'host', async () => {
       expect(freshVideo.playback(roomId)).toMatchObject({
         revision: 2,
         positionSeconds: 10,
@@ -123,14 +123,14 @@ describe('durable playback recovery', () => {
     const subtitles = new SubtitleStateStore()
     const recovery = new PlaybackRecovery(databaseState.db, video, subtitles)
     let mediaId = ''
-    await recovery.run(roomId, async () => {
+    await recovery.run(roomId, 'host', async () => {
       mediaId = video.selectMedia(roomId, media, 'host').media.mediaId
       subtitles.setMedia(roomId, mediaId)
       video.setReadiness(roomId, 'host', mediaId, 'ready')
       await recovery.save(roomId, 'host')
     })
     const command = (expectedRevision: number) =>
-      recovery.run(roomId, async () => {
+      recovery.run(roomId, 'host', async () => {
         video.command(
           {
             roomId,
@@ -150,5 +150,24 @@ describe('durable playback recovery', () => {
     await expect(command(2)).rejects.toThrow('could not be saved')
     expect(video.playback(roomId).revision).toBe(2)
     expect(databaseState.saved()?.version).toBe(2)
+  })
+
+  it('does not run restoration when snapshot loading rejects a non-member', async () => {
+    const db = {
+      rpc: async (_name: string, args: Record<string, unknown>) => {
+        expect(args).toMatchObject({ p_room_id: roomId, p_user_id: 'outsider' })
+        return { data: null, error: new Error('NOT_IN_ROOM') }
+      },
+    } as unknown as SupabaseClient
+    const video = new PlaybackStateStore()
+    const recovery = new PlaybackRecovery(db, video, new SubtitleStateStore())
+    let restored = false
+    await expect(
+      recovery.run(roomId, 'outsider', async () => {
+        restored = true
+      }),
+    ).rejects.toThrow('Playback recovery unavailable')
+    expect(restored).toBe(false)
+    expect(video.playback(roomId).mediaId).toBeNull()
   })
 })

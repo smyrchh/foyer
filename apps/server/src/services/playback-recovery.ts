@@ -32,7 +32,7 @@ export class PlaybackRecovery {
     private subtitles: SubtitleStateStore,
   ) {}
 
-  async run(roomId: string, action: () => Promise<void>) {
+  async run(roomId: string, userId: string, action: () => Promise<void>) {
     const previous = this.tails.get(roomId) ?? Promise.resolve()
     let release!: () => void
     const tail = new Promise<void>((resolve) => {
@@ -43,6 +43,7 @@ export class PlaybackRecovery {
     try {
       const { data, error } = await this.db.rpc('load_playback_snapshot', {
         p_room_id: roomId,
+        p_user_id: userId,
       })
       if (error) throw new Error('Playback recovery unavailable')
       this.versions.set(roomId, data?.version ?? 0)

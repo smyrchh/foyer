@@ -55,6 +55,7 @@ test('durable snapshots reject concurrent and stale saves and expired rooms', as
     ).toBe('STALE_SNAPSHOT')
     const recovered = await admin.rpc('load_playback_snapshot', {
       p_room_id: roomId,
+      p_user_id: id,
     })
     expect(recovered.error).toBeNull()
     expect(recovered.data).toMatchObject({ version: 1, snapshot })
@@ -62,9 +63,10 @@ test('durable snapshots reject concurrent and stale saves and expired rooms', as
       (await client.from('playback_snapshots').select('*')).error?.code,
     ).toBe('42501')
     expect(
-      (await client.rpc('load_playback_snapshot', { p_room_id: roomId })).error
+      (await client.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: id })).error
         ?.code,
     ).toBe('42501')
+    expect((await admin.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: '00000000-0000-4000-8000-000000000099' })).error?.message).toBe('NOT_IN_ROOM')
     expect(
       (
         await admin
@@ -74,7 +76,7 @@ test('durable snapshots reject concurrent and stale saves and expired rooms', as
       ).error,
     ).toBeNull()
     expect(
-      (await admin.rpc('load_playback_snapshot', { p_room_id: roomId })).error
+      (await admin.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: id })).error
         ?.message,
     ).toBe('ROOM_EXPIRED')
     expect(

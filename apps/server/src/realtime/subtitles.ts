@@ -91,8 +91,8 @@ export function registerSubtitleEvents(
   store: SubtitleStateStore = subtitleStateStore,
   recovery?: PlaybackRecovery,
 ) {
-  const transact = (id: string, fn: () => Promise<void>) =>
-    recovery ? recovery.run(id, fn) : fn()
+  const transact = (id: string, userId: string, fn: () => Promise<void>) =>
+    recovery ? recovery.run(id, userId, fn) : fn()
   io.on('connection', (rawSocket) => {
     const socket = rawSocket as SubtitleSocket
     socket.on('subtitle:select', async (input, acknowledge) => {
@@ -107,7 +107,7 @@ export function registerSubtitleEvents(
           new SubtitleOperationError('SUBTITLE_NOT_CURRENT'),
         )
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorize(socket, parsed.data.roomId, loadRoom)
           if (room.hostUserId !== socket.data.userId)
             throw new SubtitleOperationError('NOT_HOST')
@@ -138,7 +138,7 @@ export function registerSubtitleEvents(
           new SubtitleOperationError('SUBTITLE_NOT_CURRENT'),
         )
       try {
-        await transact(parsed.data.roomId, async () => {
+        await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorize(socket, parsed.data.roomId, loadRoom)
           const state = store.setReadiness(
             room,

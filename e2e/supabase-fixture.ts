@@ -86,6 +86,10 @@ app.post('/rest/v1/rpc/:operation', (req, res) => {
   }
   const member = room.participants.find((p) => p.userId === userId)
   if (operation === 'load_playback_snapshot') {
+    if (!member) {
+      fail('NOT_IN_ROOM')
+      return
+    }
     res.json(snapshots.get(roomId) ?? null)
     return
   }
