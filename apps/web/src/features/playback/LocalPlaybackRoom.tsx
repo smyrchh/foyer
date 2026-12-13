@@ -35,11 +35,12 @@ import {
 } from '../../components/media/Controls'
 import { createFileMetadata, mediaMatches, supportedVideoMime } from './media'
 import {
-  driftCorrection,
+  decoderCorrection,
   estimateServerOffset,
   expectedPosition,
   snapshotDisposition,
 } from './synchronization'
+import { decoderStatus, tracePlayback, type PlayerStatus } from './decoder'
 import SubtitleControls from './SubtitleControls'
 import AmbientVideoGlow from './AmbientVideoGlow'
 
@@ -52,8 +53,8 @@ type Props = {
 }
 
 type LocalStatus = 'waiting' | 'checking' | 'ready' | 'mismatch' | 'unsupported'
-type PlayerStatus =
-  'idle' | 'loading' | 'ready' | 'waiting' | 'stalled' | 'error'
+type Command = {action:'play'|'pause'|'seek'; positionSeconds:number}
+type PendingCommands = { mediaId:string; current:Command; queue:Command[] }
 
 function formatTime(seconds: number) {
   const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
@@ -220,35 +221,56 @@ export default function LocalPlaybackRoom({
   const playbackRef = useRef<PlaybackState | null>(null)
   const clockOffsetRef = useRef(0)
   const retiredSessions = useRef(new Set<string | undefined>())
-  const remoteApplyRef = useRef(false)
-  const pendingLocalSeekRef = useRef(false)
+  const editingTimeline = useRef(false)
+  const pending = useRef<PendingCommands | null>(null)
+  const hydrated = useRef(false)
+  const lastSyncSent = useRef(-Infinity)
+  const playRequest = useRef<Promise<void> | null>(null)
+  const blocked = useRef(false)
+  const [playFailure, setPlayFailure] = useState('')
+  const deferred = useRef(false)
+  const invalidatePlay = useCallback(() => {
+    playRequest.current = null
+    blocked.current = false
+    setAutoplayBlocked(false)
+    setPlayFailure('')
+  }, [])
+  const startPlaying = useCallback((video: HTMLVideoElement) => {
+    if (playRequest.current || blocked.current || !video.paused) return
+    const request = video.play()
+    playRequest.current = request
+    void request.then(() => {
+      if(playRequest.current !== request) return
+      playRequest.current = null
+      setAutoplayBlocked(false)
+    }, (cause:unknown)=>{
+      if(playRequest.current !== request || videoRef.current !== video) return
+      playRequest.current = null
+      const name = cause instanceof DOMException ? cause.name : 'PlaybackError'
+      tracePlayback(name, 'play-promise', video, playbackRef.current, socket.connected)
+      // A source change, seek or pause can interrupt play. The next ready
+      // event or sync retries only if the room still wants playback.
+      if (name === 'AbortError') return
+      blocked.current = true
+      if(name === 'NotAllowedError') setAutoplayBlocked(true)
+      else setPlayFailure('Playback failed on this device. Retry or choose another copy.')
+    })
+  },[socket])
+  const lastApplied = useRef<{ source: string; state: PlaybackState } | null>(
+    null,
+  )
+  const seekStarted = useRef<number | null>(null)
+  const seekCostSeconds = useRef(0)
+
   const lastReportedRef = useRef('')
   const playerCanPlayRef = useRef(false)
   const preparedSelectionRef = useRef<string | null>(null)
   const preparingSelectionRef = useRef<string | null>(null)
   const codecTimeoutRef = useRef<number | null>(null)
 
-  useEffect(() => {
-    fileRef.current = file
-  }, [file])
-  useEffect(() => {
-    objectUrlRef.current = objectUrl
-    return () => {
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
+  useEffect(() => () => {
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
   }, [objectUrl])
-  useEffect(() => {
-    localMetadataRef.current = localMetadata
-  }, [localMetadata])
-  useEffect(() => {
-    localStatusRef.current = localStatus
-  }, [localStatus])
-  useEffect(() => {
-    mediaStateRef.current = mediaState
-  }, [mediaState])
-  useEffect(() => {
-    playbackRef.current = playback
-  }, [playback])
   useEffect(
     () => () => {
       if (codecTimeoutRef.current !== null)
@@ -257,53 +279,59 @@ export default function LocalPlaybackRoom({
     [],
   )
 
-  const reconcilePlayback = useCallback((next: PlaybackState, periodic = false) => {
+  const sampleDecoder = useCallback((video:HTMLVideoElement) => {
+    const status = decoderStatus(video, playerCanPlayRef.current)
+    setPlayerStatus(status)
+    return status
+  }, [])
+
+  const reconcilePlayback = useCallback((next: PlaybackState, origin='local') => {
     const video = videoRef.current
     const media = mediaStateRef.current?.media
-    if (
-      !video ||
-      !media ||
-      next.mediaId !== media.mediaId ||
-      localStatusRef.current !== 'ready'
-    )
-      return
+    if (!video || !media || !socket.connected || !hydrated.current ||
+        video.src !== objectUrlRef.current || next.mediaId !== media.mediaId ||
+        localStatusRef.current !== 'ready' || editingTimeline.current || pending.current) return
 
-    const expected = Math.min(
-      media.durationSeconds,
-      Number.isFinite(video.duration) ? video.duration : media.durationSeconds,
-      expectedPosition(next, Date.now() + clockOffsetRef.current),
+    const previous = lastApplied.current
+    const sameRevision = previous?.source === video.src &&
+      previous.state.serverSessionId === next.serverSessionId &&
+      previous.state.mediaId === next.mediaId &&
+      previous.state.revision === next.revision
+    const end = Math.min(media.durationSeconds, Number.isFinite(video.duration) ? video.duration : media.durationSeconds)
+    const expected = Math.min(end, expectedPosition(next, Date.now()+clockOffsetRef.current))
+    tracePlayback('reconcile', origin, video, next, socket.connected, expected)
+    // Pause is safe even during a seek. Position and play must wait for data.
+    if (!next.isPlaying || expected >= end) {
+      invalidatePlay()
+      if(!video.paused) video.pause()
+    }
+    const status = sampleDecoder(video)
+    if(status==='error') return
+    if(status==='seeking'||status==='waiting'||status==='loading') {
+      deferred.current=true
+      return
+    }
+    if(seekStarted.current!==null) {
+      seekCostSeconds.current=(performance.now()-seekStarted.current)/1000
+      seekStarted.current=null
+    }
+    deferred.current=false
+    lastApplied.current = { source: video.src, state: next }
+    const correction = decoderCorrection(
+      video.currentTime, expected, sameRevision && next.isPlaying ? seekCostSeconds.current : 0,
     )
-    const correction = driftCorrection(video.currentTime, expected)
-    remoteApplyRef.current = true
-    const shouldSeek =
-      correction.kind === 'seek' ||
-      (!next.isPlaying && correction.kind === 'rate')
-    // Periodic snapshots can arrive while a user is dragging or while the host's
-    // seek command is in flight. Leave the decoder alone until that command has
-    // an authoritative revision; the next periodic sync resumes drift correction.
-    if (shouldSeek && (!periodic || !video.seeking) && !pendingLocalSeekRef.current)
+    if (correction.kind === 'none') seekCostSeconds.current = 0
+    if (correction.kind === 'seek' || (!next.isPlaying && correction.kind === 'rate')) {
+      seekStarted.current = performance.now()
       video.currentTime = expected
-    if (correction.kind === 'rate' && next.isPlaying) {
-      video.playbackRate = correction.playbackRate
-      window.setTimeout(() => {
-        if (video.isConnected) video.playbackRate = 1
-      }, 3000)
-    } else {
-      video.playbackRate = 1
+      deferred.current=true
+      sampleDecoder(video)
+      return
     }
-    if (next.isPlaying) {
-      void video.play().then(
-        () => setAutoplayBlocked(false),
-        () => setAutoplayBlocked(true),
-      )
-    } else {
-      video.pause()
-      setAutoplayBlocked(false)
-    }
-    queueMicrotask(() => {
-      remoteApplyRef.current = false
-    })
-  }, [])
+    const rate=next.isPlaying ? correction.playbackRate : 1
+    if(video.playbackRate!==rate) video.playbackRate=rate
+    if (next.isPlaying && expected < end && !video.ended) startPlaying(video)
+  }, [invalidatePlay, sampleDecoder, socket, startPlaying])
 
   const applyRemotePlayback = useCallback(
     (next: PlaybackState, periodic = false) => {
@@ -316,6 +344,7 @@ export default function LocalPlaybackRoom({
       const disposition = snapshotDisposition(current, next)
       if (disposition === 'ignore') return false
       if (disposition === 'restart') {
+        pending.current = null
         retiredSessions.current.add(current?.serverSessionId)
         // Keep the locally processed file when the durable media identity survives.
         lastReportedRef.current = ''
@@ -330,12 +359,11 @@ export default function LocalPlaybackRoom({
         playbackRef.current = next
         setPlayback(next)
       }
-      if (pendingLocalSeekRef.current && isHost) return true
       if (periodic || disposition !== 'reconcile')
-        reconcilePlayback(playbackRef.current!, periodic)
+        reconcilePlayback(playbackRef.current!, periodic ? 'playback:sync-response' : 'playback:state')
       return true
     },
-    [isHost, roomId, reconcilePlayback],
+    [roomId, reconcilePlayback],
   )
 
   const applyCurrentPlayback = useCallback(() => {
@@ -343,9 +371,9 @@ export default function LocalPlaybackRoom({
   }, [reconcilePlayback])
 
   const reconcileLocalFile = useCallback(
-    (state: MediaState | null, force = false) => {
+    (state: MediaState | null) => {
       const media = state?.media
-      if (!media) return
+      if (!media || !socket.connected || !hydrated.current) return
       const local = localMetadataRef.current
       let status: Exclude<MediaParticipantStatus, 'waiting'> | null = null
       if (local) {
@@ -361,15 +389,19 @@ export default function LocalPlaybackRoom({
       const reportKey = `${media.mediaId}:${status}`
       localStatusRef.current = status
       setLocalStatus(status)
-      if (!force && lastReportedRef.current === reportKey) return
+      if (lastReportedRef.current === reportKey) return
       lastReportedRef.current = reportKey
       void setMediaReadiness(socket, {
         roomId,
         mediaId: media.mediaId,
         status,
       }).then((result) => {
-        if (!result.ok) setError(result.error.message)
-        else if (status === 'ready') applyCurrentPlayback()
+        if (lastReportedRef.current !== reportKey || !socket.connected ||
+            mediaStateRef.current?.media?.mediaId !== media.mediaId) return
+        if (!result.ok) {
+          lastReportedRef.current = ''
+          setError(result.error.message)
+        } else if (status === 'ready') applyCurrentPlayback()
       })
     },
     [applyCurrentPlayback, roomId, socket],
@@ -377,9 +409,16 @@ export default function LocalPlaybackRoom({
 
   useEffect(() => {
     const onMediaState = (next: MediaState) => {
-      if (next.roomId !== roomId) return
+      if (next.roomId !== roomId || retiredSessions.current.has(next.serverSessionId)) return
+      const canonical = playbackRef.current
+      if (canonical && next.serverSessionId === canonical.serverSessionId &&
+        next.playbackRevision !== undefined && (next.playbackRevision < canonical.revision ||
+        (next.playbackRevision === canonical.revision && next.media?.mediaId !== canonical.mediaId))) return
       const oldMediaId = mediaStateRef.current?.media?.mediaId
       if (oldMediaId && next.media?.mediaId !== oldMediaId) {
+        pending.current = null
+        editingTimeline.current = false
+        invalidatePlay()
         videoRef.current?.pause()
         localStatusRef.current = localMetadataRef.current
           ? 'checking'
@@ -398,11 +437,16 @@ export default function LocalPlaybackRoom({
         snapshotDisposition(playbackRef.current, response.playback) === 'ignore'
       )
         return
+      if (response.clientSentAt < lastSyncSent.current ||
+          response.playback.mediaId !== (response.mediaState.media?.mediaId ?? null)) return
+      lastSyncSent.current = response.clientSentAt
+      hydrated.current = true
       const receivedAt = Date.now()
       clockOffsetRef.current = estimateServerOffset(
         response.clientSentAt,
         response.serverTime,
         receivedAt,
+        response.serverReceivedAt,
       )
       onMediaState(response.mediaState)
       applyRemotePlayback(response.playback, true)
@@ -436,6 +480,12 @@ export default function LocalPlaybackRoom({
         socket.emit('playback:sync', { roomId, clientSentAt: Date.now() })
     }
     const onDisconnect = () => {
+      hydrated.current = false
+      lastSyncSent.current = -Infinity
+      invalidatePlay()
+      editingTimeline.current = false
+      pending.current = null
+      lastApplied.current = null
       videoRef.current?.pause()
       lastReportedRef.current = ''
       if (localMetadataRef.current) {
@@ -461,6 +511,8 @@ export default function LocalPlaybackRoom({
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
+      pending.current = null
+      playRequest.current = null
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
       socket.off('media:state', onMediaState)
@@ -471,7 +523,7 @@ export default function LocalPlaybackRoom({
       socket.off('room:joined', onRoomJoined)
       socket.off('disconnect', onDisconnect)
     }
-  }, [applyRemotePlayback, reconcileLocalFile, roomId, socket])
+  }, [applyRemotePlayback, invalidatePlay, reconcileLocalFile, roomId, socket])
 
   useEffect(() => {
     if (isHost || !mediaState?.media) return
@@ -502,6 +554,11 @@ export default function LocalPlaybackRoom({
     if (!mime) {
       if (codecTimeoutRef.current !== null)
         window.clearTimeout(codecTimeoutRef.current)
+      void temporaryMedia.current?.()
+      temporaryMedia.current = null
+      invalidatePlay()
+      pending.current = null
+      localStatusRef.current='unsupported'
       fileRef.current = selected
       setObjectUrl(null)
       objectUrlRef.current = null
@@ -564,6 +621,10 @@ export default function LocalPlaybackRoom({
       return
     }
     temporaryMedia.current = release
+    invalidatePlay()
+    pending.current = null
+    editingTimeline.current = false
+    deferred.current = false
     const url = URL.createObjectURL(playbackBlob)
     fileRef.current = selected
     objectUrlRef.current = url
@@ -607,7 +668,7 @@ export default function LocalPlaybackRoom({
     url: string,
   ) {
     if (
-      !playerCanPlayRef.current ||
+      !socket.connected || !hydrated.current || !playerCanPlayRef.current ||
       fileRef.current !== selected ||
       objectUrlRef.current !== url ||
       preparedSelectionRef.current === url ||
@@ -626,6 +687,8 @@ export default function LocalPlaybackRoom({
           setError(result.error.message)
           return
         }
+        if (!socket.connected || !hydrated.current || retiredSessions.current.has(result.value.playback.serverSessionId) ||
+            snapshotDisposition(playbackRef.current, result.value.playback)==='ignore') return
         mediaStateRef.current = result.value.mediaState
         setMediaState(result.value.mediaState)
         applyRemotePlayback(result.value.playback)
@@ -639,8 +702,8 @@ export default function LocalPlaybackRoom({
           setError(readiness.error.message)
           return
         }
-        mediaStateRef.current = readiness.value
-        setMediaState(readiness.value)
+        if (!socket.connected || !hydrated.current || mediaStateRef.current?.media?.mediaId !== readiness.value.media?.mediaId) return
+        lastReportedRef.current = readiness.value.media!.mediaId+':ready'
         setLocalStatus('ready')
         localStatusRef.current = 'ready'
         preparedSelectionRef.current = url
@@ -654,6 +717,14 @@ export default function LocalPlaybackRoom({
         preparingSelectionRef.current = null
     }
   }
+
+  // A host can finish reading a local file before the first recovery
+  // snapshot. Only decide whether this replaces the room film after hydration.
+  useEffect(() => {
+    if (isHost && localMetadata && file && objectUrl && mediaState &&
+        !preparedSelectionRef.current && playerCanPlayRef.current)
+      void publishPreparedMedia(localMetadata, file, objectUrl)
+  }, [isHost, localMetadata, file, objectUrl, mediaState])
 
   async function onMetadataLoaded(event: SyntheticEvent<HTMLVideoElement>) {
     const video = event.currentTarget
@@ -682,6 +753,7 @@ export default function LocalPlaybackRoom({
       if (playerCanPlayRef.current)
         await publishPreparedMedia(metadata, selected, url)
     } catch (cause) {
+      if (fileRef.current !== selected || objectUrlRef.current !== url) return
       setLocalStatus('unsupported')
       localStatusRef.current = 'unsupported'
       setPlayerStatus('error')
@@ -700,80 +772,94 @@ export default function LocalPlaybackRoom({
     }
   }
 
-  async function sendPlaybackCommand(
-    action: 'play' | 'pause' | 'seek',
-    positionSeconds: number,
-  ) {
-    const currentMedia = mediaStateRef.current?.media
-    const currentPlayback = playbackRef.current
-    if (
-      remoteApplyRef.current ||
-      !isHost ||
-      !currentMedia ||
-      !currentPlayback ||
-      currentPlayback.mediaId !== currentMedia.mediaId
-    )
+  async function sendPlaybackCommand(action: Command['action'], positionSeconds: number) {
+    const mediaId = mediaStateRef.current?.media?.mediaId
+    const canonical = playbackRef.current
+    if (!isHost || !mediaId || !canonical || !socket.connected || !hydrated.current ||
+        localStatusRef.current !== 'ready' || canonical.mediaId !== mediaId) return
+    const command = { action, positionSeconds }
+    const active = pending.current
+    if(active && active.mediaId===mediaId) {
+      // Consecutive seeks supersede each other. Preserve play/pause order.
+      if(action==='seek' && active.queue.at(-1)?.action==='seek') active.queue.pop()
+      active.queue.push(command)
       return
-    const result = await new Promise<FeatureAck<PlaybackState>>((resolve) => {
-      socket.timeout(8000).emit(
-        'playback:command',
-        {
-          roomId,
-          mediaId: currentMedia.mediaId,
-          expectedRevision: currentPlayback.revision,
-          serverSessionId: currentPlayback.serverSessionId,
-          action,
-          positionSeconds,
-        },
-        (timeout, response) =>
-          resolve(
-            timeout
-              ? featureFailure('The room server did not respond.')
-              : response,
-          ),
-      )
-    })
-    if (!result.ok) {
-      setError(result.error.message)
-      applyCurrentPlayback()
-    } else applyRemotePlayback(result.value)
-    if (action === 'seek') {
-      pendingLocalSeekRef.current = false
-      applyCurrentPlayback()
     }
+    const batch: PendingCommands = {mediaId, current:command, queue:[]}
+    pending.current=batch
+    let revision=canonical.revision
+    while (pending.current===batch) {
+      const result = await new Promise<FeatureAck<PlaybackState>>((resolve) => {
+        socket.timeout(8000).emit('playback:command', {
+          roomId,mediaId,expectedRevision:revision,serverSessionId:canonical.serverSessionId,
+          ...batch.current,
+        }, (timeout,response)=> resolve(timeout ? featureFailure('The room server did not respond.') : response))
+      })
+      if(pending.current!==batch) return
+      if(!result.ok) {
+        setError(result.error.message)
+        if(socket.connected)socket.emit('playback:sync',{roomId,clientSentAt:Date.now()})
+        break
+      }
+      if (!applyRemotePlayback(result.value)) break
+      revision=result.value.revision
+      const next=batch.queue.shift()
+      if(!next || playbackRef.current?.revision!==revision) break
+      batch.current=next
+    }
+    pending.current=null
+    applyCurrentPlayback()
+  }
+
+  function requestedPosition(video:HTMLVideoElement){
+    const active=pending.current
+    return active ? (active.queue.at(-1) ?? active.current).positionSeconds : video.currentTime
   }
 
   function togglePlayback() {
     const video = videoRef.current
     if (!video || localStatusRef.current !== 'ready') return
-    const action = video.paused ? 'play' : 'pause'
-    if (action === 'play') {
-      void video.play().catch(() => setAutoplayBlocked(true))
+    const active=pending.current
+    let playing=playbackRef.current?.isPlaying ?? false
+    if(active) for (const command of [active.current,...active.queue]) {
+      if(command.action!=='seek') playing=command.action==='play'
     }
-    void sendPlaybackCommand(action, video.currentTime)
+    const position=requestedPosition(video)
+    // Keep the user gesture for the host. A rejected command reconciles to
+    // the last accepted state, and a pending command fences older snapshots.
+    if (!playing && !active && !video.seeking && video.readyState>=2) startPlaying(video)
+    void sendPlaybackCommand(playing?'pause':'play', !playing && position>=duration ? 0 : position)
   }
 
   function enablePlayback() {
-    const video = videoRef.current
-    const state = playbackRef.current
-    const media = mediaStateRef.current?.media
-    if (
-      !video ||
-      !state?.isPlaying ||
-      !media ||
-      localStatusRef.current !== 'ready' ||
-      state.mediaId !== media.mediaId
-    )
+    invalidatePlay()
+    applyCurrentPlayback()
+  }
+
+  function onDecoderEvent(event:SyntheticEvent<HTMLVideoElement>) {
+    const video=event.currentTarget
+    if(video.src!==objectUrlRef.current || videoRef.current!==video)return
+    const status=sampleDecoder(video)
+    if (event.type !== 'timeupdate') tracePlayback(event.type,'decoder',video,playbackRef.current,socket.connected)
+    if(event.type==='timeupdate'||event.type==='seeked'||event.type==='ended')setCurrentTime(video.currentTime)
+    if(event.type==='playing') wake()
+    // Only a pending room operation or a playback stall requires immediate
+    // reconciliation. A browser-initiated seek gets the ordinary drift check.
+    if (status==='waiting'||status==='seeking'||status==='loading'){
+      if (status==='waiting' && !video.paused) deferred.current=true
       return
-    video.currentTime = Math.min(
-      media.durationSeconds,
-      Number.isFinite(video.duration) ? video.duration : media.durationSeconds,
-      expectedPosition(state, Date.now() + clockOffsetRef.current),
-    )
-    void video.play().then(
-      () => setAutoplayBlocked(false),
-      () => setAutoplayBlocked(true),
-    )
+    }
+    if (status==='error')return
+    if (!playerCanPlayRef.current && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      if (codecTimeoutRef.current !== null) window.clearTimeout(codecTimeoutRef.current)
+      codecTimeoutRef.current=null
+      playerCanPlayRef.current=true
+      const metadata=localMetadataRef.current
+      const selected=fileRef.current
+      if(metadata && selected) void publishPreparedMedia(metadata,selected,video.src)
+      if(!isHost)reconcileLocalFile(mediaStateRef.current)
+    }
+    if (deferred.current && !video.ended && event.type !== 'timeupdate') applyCurrentPlayback()
   }
 
   const currentMedia = mediaState?.media ?? null
@@ -845,7 +931,7 @@ export default function LocalPlaybackRoom({
                   0,
                   Math.min(
                     duration,
-                    currentTime + (e.key === 'ArrowLeft' ? -5 : 5),
+                    (videoRef.current ? requestedPosition(videoRef.current) : currentTime) + (e.key === 'ArrowLeft' ? -5 : 5),
                   ),
                 ),
               )
@@ -870,41 +956,37 @@ export default function LocalPlaybackRoom({
                 ref={videoRef}
                 src={objectUrl}
                 playsInline
-                preload="metadata"
+                preload="auto"
                 onLoadedMetadata={(event) => void onMetadataLoaded(event)}
-                onLoadStart={() => setPlayerStatus('loading')}
-                onCanPlay={() => {
-                  if (codecTimeoutRef.current !== null)
-                    window.clearTimeout(codecTimeoutRef.current)
-                  codecTimeoutRef.current = null
-                  playerCanPlayRef.current = true
-                  setPlayerStatus('ready')
-                  const metadata = localMetadataRef.current
-                  const selected = fileRef.current
-                  const url = objectUrlRef.current
-                  if (metadata && selected && url)
-                    void publishPreparedMedia(metadata, selected, url).catch(
-                      (cause) => {
-                        setError(
-                          cause instanceof Error
-                            ? cause.message
-                            : 'Could not prepare this video.',
-                        )
-                      },
-                    )
-                  if (!isHost) reconcileLocalFile(mediaStateRef.current, true)
+                onLoadStart={() => {
+                  seekCostSeconds.current = 0
+                  seekStarted.current = null
+                  setPlayerStatus('loading')
                 }}
-                onPlaying={() => {
-                  wake()
-                  setPlayerStatus('ready')
-                }}
-                onEnded={() => {
-                  if (isHost && playbackRef.current?.isPlaying)
+                onSeeking={onDecoderEvent}
+                onSeeked={onDecoderEvent}
+                onWaiting={onDecoderEvent}
+                onStalled={onDecoderEvent}
+                onSuspend={onDecoderEvent}
+                onLoadedData={onDecoderEvent}
+                onCanPlay={onDecoderEvent}
+                onCanPlayThrough={onDecoderEvent}
+                onPlaying={onDecoderEvent}
+                onPlay={onDecoderEvent}
+                onPause={onDecoderEvent}
+                onEmptied={onDecoderEvent}
+                onTimeUpdate={onDecoderEvent}
+                onEnded={(event) => {
+                  onDecoderEvent(event)
+                  if (event.currentTarget.ended && isHost && !pending.current && playbackRef.current?.isPlaying)
                     void sendPlaybackCommand('pause', duration)
                 }}
-                onWaiting={() => setPlayerStatus('waiting')}
-                onStalled={() => setPlayerStatus('stalled')}
-                onError={() => {
+                onError={(event) => {
+                  if (event.currentTarget.src !== objectUrlRef.current) return
+                  invalidatePlay()
+                  playerCanPlayRef.current=false
+                  localMetadataRef.current=null
+                  setLocalMetadata(null)
                   if (codecTimeoutRef.current !== null)
                     window.clearTimeout(codecTimeoutRef.current)
                   codecTimeoutRef.current = null
@@ -922,9 +1004,6 @@ export default function LocalPlaybackRoom({
                       status: 'unsupported',
                     })
                 }}
-                onTimeUpdate={(event) =>
-                  setCurrentTime(event.currentTarget.currentTime)
-                }
               >
                 {subtitleTrack && (
                   <track
@@ -969,12 +1048,12 @@ export default function LocalPlaybackRoom({
             {objectUrl &&
               (playerStatus === 'loading' ||
                 playerStatus === 'waiting' ||
-                playerStatus === 'stalled') && (
+                playerStatus === 'seeking') && (
                 <div className="player-status" role="status">
                   {playerStatus === 'loading'
                     ? 'Loading video…'
-                    : playerStatus === 'stalled'
-                      ? 'Video is stalled while buffering…'
+                    : playerStatus === 'seeking'
+                      ? 'Seeking…'
                       : 'Buffering…'}
                 </div>
               )}
@@ -1013,12 +1092,17 @@ export default function LocalPlaybackRoom({
               position={currentTime}
               duration={duration}
               disabled={!readyToControl}
-              onSeekStart={() => { pendingLocalSeekRef.current = true }}
+              onSeekStart={() => {
+                editingTimeline.current = true
+              }}
               onSeekCancel={() => {
-                pendingLocalSeekRef.current = false
+                editingTimeline.current = false
                 applyCurrentPlayback()
               }}
-              onSeek={(n) => void sendPlaybackCommand('seek', n)}
+              onSeek={(n) => {
+                editingTimeline.current = false
+                void sendPlaybackCommand('seek', n)
+              }}
             />
             <VolumeControl key={objectUrl} element={videoRef} />
             <div className="screen-controls">
@@ -1072,11 +1156,11 @@ export default function LocalPlaybackRoom({
             : localIsReady
               ? autoplayBlocked
                 ? 'Tap to enable playback'
-                : playerStatus === 'waiting' || playerStatus === 'stalled'
+                : playerStatus === 'waiting' || playerStatus === 'seeking'
                   ? 'Buffering locally'
-                  : playback?.isPlaying
+                  : playFailure ? 'Playback failed' : playerStatus === 'ended' ? 'Playback ended' : playback?.isPlaying && playerStatus === 'playing'
                     ? 'Following room playback'
-                    : 'Room paused'
+                    : playback?.isPlaying ? 'Starting playback…' : 'Room paused'
               : mediaStatusText(localStatus)}
         </SyncIndicator>
         <button
@@ -1119,6 +1203,18 @@ export default function LocalPlaybackRoom({
           </button>
         </div>
       )}
+      {(playerStatus === 'seeking' || playerStatus === 'waiting') && localIsReady && (
+        <button className="button" onClick={()=>{
+          const video = videoRef.current
+          if(!video) return
+          invalidatePlay()
+          deferred.current = true
+          playerCanPlayRef.current = false
+          lastApplied.current = null
+          video.load()
+        }}>Reload local video</button>
+      )}
+      {playFailure && <div role="alert">{playFailure} <button onClick={enablePlayback}>Retry playback</button></div>}
       {autoplayBlocked && (
         <div className="playback-notice" role="status">
           <span>Your browser needs a tap before it can start this video.</span>
@@ -1204,9 +1300,6 @@ export default function LocalPlaybackRoom({
       </div>
       {dragging && (
         <div className="drop-hint">Drop your video to select it</div>
-      )}
-      {remoteApplyRef.current && (
-        <span className="visually-hidden">Applying room playback state</span>
       )}
     </MediaPlayerShell>
   )

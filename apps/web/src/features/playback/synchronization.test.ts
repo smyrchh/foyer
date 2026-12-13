@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   snapshotDisposition,
   driftCorrection,
+  decoderCorrection,
   estimateServerOffset,
   expectedPosition,
   isNewerRevision,
@@ -59,4 +60,14 @@ it('reconciles equal revisions, ignores stale replies and accepts a restarted au
       serverSessionId: 'second',
     }),
   ).toBe('restart')
+})
+
+it('catches up after a slow seek without seeking into the same decoder delay again', () => {
+  expect(decoderCorrection(310, 315, 5)).toEqual({
+    kind: 'rate',
+    playbackRate: 1.1,
+  })
+  expect(decoderCorrection(310, 315, 0).kind).toBe('seek')
+  expect(decoderCorrection(310, 12, 5).kind).toBe('seek')
+  expect(decoderCorrection(12, 310, 5).kind).toBe('seek')
 })

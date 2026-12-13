@@ -2,7 +2,6 @@ import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
   ClientToServerEvents,
   FeatureAck,
-  MediaState,
   PlaybackSyncResponse,
   RoomSnapshot,
   ServerToClientEvents,
@@ -85,7 +84,7 @@ async function authorizedRoom(
   if (!isInRoom(socket, roomId)) throw new PlaybackOperationError('NOT_IN_ROOM')
   const room = await loadRoom(roomId)
   if (
-    room.status !== 'open' ||
+    !isInRoom(socket,roomId) || room.status !== 'open' ||
     !room.participants.some(
       (participant) => participant.userId === socket.data.userId,
     )
@@ -225,6 +224,7 @@ export function registerPlaybackEvents(
     })
 
     socket.on('playback:sync', async (input) => {
+      const serverReceivedAt = Date.now()
       if (limited(socket.data.userId)) {
         socket.emit(
           'room:error',
@@ -247,13 +247,17 @@ export function registerPlaybackEvents(
             parsed.data.roomId,
             loadRoom,
           )
-          if (recovery && store.checkpointPosition(parsed.data.roomId))
+          if (recovery && store.checkpointPosition(parsed.data.roomId)) {
             await recovery.save(parsed.data.roomId, socket.data.userId, false)
+            const checkpoint = store.playback(parsed.data.roomId)
+            if (!checkpoint.isPlaying) io.to(room.roomId).emit('playback:state', checkpoint)
+          }
           const serverTime = Date.now()
           const response: PlaybackSyncResponse = {
             roomId: parsed.data.roomId,
             clientSentAt: parsed.data.clientSentAt,
             serverTime,
+            serverReceivedAt,
             mediaState: store.snapshot(room),
             playback: store.playback(parsed.data.roomId),
             subtitleState: subtitleStateStore.snapshot(room),
@@ -268,34 +272,29 @@ export function registerPlaybackEvents(
     socket.on('disconnect', () => {
       const roomId = socket.data.activeRoom
       if (!roomId) return
-      // The room handler removes the member lease independently. Clear stale readiness
-      // for this identity when there is no second live socket representing it.
-      void io
-        .in(roomId)
-        .fetchSockets()
-        .then(async (sockets) => {
-          if (sockets.some((item) => item.data.userId === socket.data.userId))
-            return
-          store.clearReadiness(roomId, socket.data.userId)
-          resetSubtitleReadiness(roomId, socket.data.userId)
-          try {
-            const room = await loadRoom(roomId)
-            const mediaState: MediaState = store.snapshot(room)
-            io.to(roomId).emit('media:state', mediaState)
-            io.to(roomId).emit(
-              'subtitle:state',
-              subtitleStateStore.snapshot(room),
-            )
-          } catch {
-            // Room membership cleanup handles expired and closed rooms.
-          }
-        })
+      // A disconnect must not publish a tentative selection that may
+      // still roll back, or clear readiness after a newer socket rejoins.
+      const clear = async () => {
+        const sockets = await io.in(roomId).fetchSockets()
+        if (sockets.some((item) => item.data.userId === socket.data.userId)) return
+        store.clearReadiness(roomId, socket.data.userId)
+        resetSubtitleReadiness(roomId, socket.data.userId)
+        if (!sockets.length) return
+        const room = await loadRoom(roomId)
+        if(room.status!=='open')return
+        io.to(roomId).emit('media:state', store.snapshot(room))
+        io.to(roomId).emit('subtitle:state', subtitleStateStore.snapshot(room))
+      }
+      void (recovery ? recovery.serialized(roomId,clear) : clear()).catch(()=>{
+        // The next authorized sync also carries participant readiness.
+      })
     })
   })
 }
 
 export function resetPlaybackMember(roomId: string, userId: string) {
   playbackStateStore.clearReadiness(roomId, userId)
+  resetSubtitleReadiness(roomId, userId)
 }
 
 export function clearPlaybackRoom(roomId: string) {

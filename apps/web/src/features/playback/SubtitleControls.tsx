@@ -114,7 +114,10 @@ export default function SubtitleControls({
             ),
         )
       })
-      if (!result.ok) onError(result.error.message)
+      if (!result.ok) {
+        if (reportKey.current===key) reportKey.current=''
+        onError(result.error.message)
+      }
       else if (
         roomStateRef.current?.serverSessionId ===
           result.value.serverSessionId &&
@@ -168,7 +171,7 @@ export default function SubtitleControls({
       const currentParticipantStatus = state.participants.find(
         (participant) => participant.userId === userId,
       )?.status
-      if (currentParticipantStatus === 'skipped') {
+      if (currentParticipantStatus === 'skipped' && reportKey.current===state.revision+':skipped') {
         setLocalStatus('skipped')
         onStatus('skipped')
         return
@@ -187,10 +190,7 @@ export default function SubtitleControls({
       const nextKey = `${track.subtitleId}:${track.revision}:${local.fingerprint}:${offsetSeconds}`
       if (activeTrackKey.current !== nextKey) {
         const nextUrl = createTrackUrl(local, offsetSeconds)
-        setTrackUrl((previous) => {
-          if (previous) URL.revokeObjectURL(previous)
-          return nextUrl
-        })
+        setTrackUrl(nextUrl)
         activeTrackKey.current = nextKey
         setEnabled(true)
       }
@@ -252,12 +252,10 @@ export default function SubtitleControls({
   }, [applyRoomState, onStatus, roomId, socket])
 
   useEffect(() => {
-    if (trackUrl && roomState?.subtitle) {
-      setTrackUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous)
-        activeTrackKey.current = `${roomState.subtitle!.subtitleId}:${roomState.subtitle!.revision}:${preparedRef.current!.fingerprint}:${offsetSeconds}`
-        return createTrackUrl(preparedRef.current!, offsetSeconds)
-      })
+    const local=preparedRef.current
+    if (trackUrl && roomState?.subtitle && local) {
+      activeTrackKey.current = `${roomState.subtitle.subtitleId}:${roomState.subtitle.revision}:${local.fingerprint}:${offsetSeconds}`
+      setTrackUrl(createTrackUrl(local,offsetSeconds))
     }
   }, [offsetSeconds])
 
@@ -356,6 +354,8 @@ export default function SubtitleControls({
     onStatus('checking')
     try {
       const value = await prepareSubtitleFile(file)
+      if(previousMediaId.current!==mediaId) return
+      reportKey.current=''
       preparedRef.current = value
       setPrepared(value)
       if (isHost) {

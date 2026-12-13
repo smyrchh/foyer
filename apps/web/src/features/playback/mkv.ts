@@ -28,7 +28,18 @@ async function nativeDecodeProbe(file: File, signal: AbortSignal) {
       }
       const timeout = window.setTimeout(() => finish(false), 4000)
       signal.addEventListener('abort', abort, { once: true })
-      video.onloadeddata = () => finish(true)
+      video.onloadeddata = () => {
+        video.onloadeddata = null
+        if (!Number.isFinite(video.duration) || video.duration <= 0)
+          return finish(false)
+        // A decodable first frame alone does not establish random-access support.
+        const target = video.duration / 2
+        video.onseeked = () =>
+          finish(
+            video.readyState >= 2 && Math.abs(video.currentTime - target) < 1,
+          )
+        video.currentTime = target
+      }
       video.onerror = () => finish(false)
       video.preload = 'auto'
       video.muted = true
@@ -36,6 +47,7 @@ async function nativeDecodeProbe(file: File, signal: AbortSignal) {
     })
   } finally {
     video.onloadeddata = null
+    video.onseeked = null
     video.onerror = null
     video.removeAttribute('src')
     video.load()
@@ -125,7 +137,7 @@ export async function prepareMkv(
     const output = new Output({
       format: webm
         ? new WebMOutputFormat()
-        : new Mp4OutputFormat({ fastStart: 'fragmented' }),
+        : new Mp4OutputFormat({ fastStart: false }),
       target: new StreamTarget(writable),
     })
     conversion = await Conversion.init({

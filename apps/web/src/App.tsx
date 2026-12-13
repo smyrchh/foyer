@@ -290,12 +290,23 @@ function SessionRoutes() {
         setActiveId(r.roomId)
       } else setRoom(null)
     }
-    s.on('room:state', state)
-    s.on('room:presence', state)
+    const updateActiveRoom=(r:RoomSnapshot)=>{
+      if (r.roomId===activeId.current) state(r)
+    }
+    s.on('room:state', updateActiveRoom)
+    s.on('room:presence', updateActiveRoom)
     s.on('room:joined', state)
-    s.on('room:error', (roomError) => setError(roomError.message))
+    s.on('room:error', (roomError) => {
+      if (['ROOM_EXPIRED','MEMBERSHIP_NOT_FOUND'].includes(roomError.code) && activeId.current) {
+        localStorage.removeItem('afterhours.room.' + activeId.current)
+        setActiveId('')
+        setRoom(null)
+      }
+      setError(roomError.message)
+    })
     s.on('connect', () => {
       setConnected(true)
+      setError('')
       const id = activeId.current
       if (id && localStorage.getItem(`afterhours.room.${id}`) === '1') {
         void getAck(s, 'room:join', {

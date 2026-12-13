@@ -129,6 +129,8 @@ export type RoomAck =
 export type RoomMediaMetadata = LocalMediaMetadata & { mediaId: string }
 export type MediaReadiness = { userId: string; status: MediaParticipantStatus }
 export type MediaState = {
+  serverSessionId?: string
+  playbackRevision?: number
   roomId: RoomId
   media: RoomMediaMetadata | null
   participants: MediaReadiness[]
@@ -147,6 +149,7 @@ export type PlaybackSyncResponse = {
   roomId: RoomId
   clientSentAt: number
   serverTime: number
+  serverReceivedAt?: number
   mediaState: MediaState
   playback: PlaybackState
   subtitleState: SubtitleState

@@ -66,7 +66,7 @@ async function authorize(
   if (!socket.rooms.has(roomId)) throw new SubtitleOperationError('NOT_IN_ROOM')
   const room = await loadRoom(roomId)
   if (
-    room.status !== 'open' ||
+    !socket.rooms.has(roomId) || room.status !== 'open' ||
     !room.participants.some(
       (participant) => participant.userId === socket.data.userId,
     )

@@ -56,17 +56,31 @@ export function MediaTimeline({
         step={0.1}
         disabled={disabled || !duration}
         value={current}
-        onPointerDown={onSeekStart}
-        onKeyDown={(e) => {
-          if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') onSeekStart?.()
+        onPointerDown={(event) => {
+          if (event.nativeEvent.isTrusted)
+            event.currentTarget.setPointerCapture(event.pointerId)
+          onSeekStart?.()
         }}
-        onChange={(e) => setDraft(e.target.valueAsNumber)}
+        onChange={(e) => {
+          onSeekStart?.()
+          setDraft(e.target.valueAsNumber)
+        }}
         onPointerUp={(e) => {
           onSeek(e.currentTarget.valueAsNumber)
           setDraft(null)
         }}
-        onPointerCancel={() => { setDraft(null); onSeekCancel?.() }}
-        onBlur={() => setDraft(null)}
+        onPointerCancel={() => {
+          setDraft(null)
+          onSeekCancel?.()
+        }}
+        onBlur={() => {
+          setDraft(null)
+          onSeekCancel?.()
+        }}
+        onLostPointerCapture={() => {
+          setDraft(null)
+          onSeekCancel?.()
+        }}
         onKeyUp={(e) => {
           if (draft !== null) {
             onSeek(e.currentTarget.valueAsNumber)

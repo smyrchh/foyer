@@ -16,8 +16,10 @@ export function estimateServerOffset(
   clientSentAt: number,
   serverTime: number,
   clientReceivedAt: number,
+  serverReceivedAt = serverTime,
 ) {
-  return serverTime - (clientSentAt + clientReceivedAt) / 2
+  // Exclude queue and database time from network latency.
+  return ((serverReceivedAt - clientSentAt) + (serverTime - clientReceivedAt)) / 2
 }
 
 export function expectedPosition(
@@ -44,6 +46,26 @@ export function driftCorrection(
   return { kind: 'rate', playbackRate: drift > 0 ? 1.1 : 0.9 }
 }
 
+// After a slow decoder seek, the room clock has advanced by the time spent
+// seeking. Seeking again to erase that delay can repeat the same stall.
+export function decoderCorrection(
+  local: number,
+  expected: number,
+  measuredSeekDelay: number,
+): DriftCorrection {
+  const correction = driftCorrection(local, expected)
+  const behind = expected - local
+  if (
+    correction.kind === 'seek' &&
+    measuredSeekDelay > 0 &&
+    behind > 0 &&
+    behind <= measuredSeekDelay + 1.25
+  ) {
+    return { kind: 'rate', playbackRate: 1.1 }
+  }
+  return correction
+}
+
 // Repeated snapshots can correct a decoder clock without changing canonical state.
 export function snapshotDisposition(
   current: PlaybackState | null,
@@ -51,6 +73,7 @@ export function snapshotDisposition(
 ) {
   if (!current) return 'accept'
   if (incoming.serverSessionId !== current.serverSessionId) return 'restart'
-  if (incoming.revision < current.revision) return 'ignore'
+  if (incoming.revision < current.revision ||
+    (incoming.revision === current.revision && incoming.mediaId !== current.mediaId)) return 'ignore'
   return incoming.revision === current.revision ? 'reconcile' : 'accept'
 }

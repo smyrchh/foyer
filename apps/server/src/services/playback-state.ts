@@ -11,6 +11,7 @@ import type {
 } from '@afterhours/contracts'
 
 type RoomPlayback = {
+  durableVersion?: number
   media: RoomMediaMetadata | null
   readiness: Map<string, MediaParticipantStatus>
   playback: PlaybackState
@@ -20,6 +21,14 @@ export class PlaybackStateStore {
   private readonly rooms = new Map<string, RoomPlayback>()
 
   constructor(private readonly now: () => number = Date.now) {}
+
+  version(roomId:string) {
+    return this.rooms.get(roomId)?.durableVersion ?? 0
+  }
+
+  markSaved(roomId:string, version:number) {
+    this.get(roomId).durableVersion=version
+  }
 
   checkpoint(roomId: string): RoomPlayback {
     return structuredClone(this.get(roomId))
@@ -70,6 +79,8 @@ export class PlaybackStateStore {
     const state = this.get(room.roomId)
     return {
       roomId: room.roomId,
+      serverSessionId,
+      playbackRevision: state.playback.revision,
       media: state.media,
       participants: room.participants.map(({ userId }) => ({
         userId,
@@ -80,20 +91,18 @@ export class PlaybackStateStore {
 
   checkpointPosition(roomId: string) {
     const state = this.get(roomId)
-    if (
-      !state.media ||
-      !state.playback.isPlaying ||
-      this.now() - state.playback.updatedAt < 30000
-    )
-      return false
+    if (!state.media || !state.playback.isPlaying) return false
+    const now = this.now()
+    const elapsed = Math.max(0, now - state.playback.updatedAt)
+    const position = state.playback.positionSeconds + elapsed / 1000
+    const ended = position >= state.media.durationSeconds
+    if (!ended && elapsed < 30000) return false
     state.playback = {
       ...state.playback,
-      positionSeconds: Math.min(
-        state.media.durationSeconds,
-        state.playback.positionSeconds +
-          Math.max(0, this.now() - state.playback.updatedAt) / 1000,
-      ),
-      updatedAt: this.now(),
+      positionSeconds: Math.min(state.media.durationSeconds, position),
+      isPlaying: !ended,
+      revision: state.playback.revision + Number(ended),
+      updatedAt: now,
     }
     return true
   }

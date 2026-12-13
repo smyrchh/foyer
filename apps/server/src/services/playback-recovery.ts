@@ -25,14 +25,14 @@ const snapshotSchema = z.object({
 
 export class PlaybackRecovery {
   private tails = new Map<string, Promise<void>>()
-  private versions = new Map<string, number>()
+
   constructor(
     private db: SupabaseClient,
     private video: PlaybackStateStore,
     private subtitles: SubtitleStateStore,
   ) {}
 
-  async run(roomId: string, userId: string, action: () => Promise<void>) {
+  async serialized(roomId: string, action: () => Promise<void>) {
     const previous = this.tails.get(roomId) ?? Promise.resolve()
     let release!: () => void
     const tail = new Promise<void>((resolve) => {
@@ -41,13 +41,27 @@ export class PlaybackRecovery {
     this.tails.set(roomId, tail)
     await previous
     try {
+      await action()
+    } finally {
+      release()
+      if (this.tails.get(roomId) === tail) this.tails.delete(roomId)
+    }
+  }
+
+  async run(roomId: string, userId: string, action: () => Promise<void>) {
+    return this.serialized(roomId, async () => {
       const { data, error } = await this.db.rpc('load_playback_snapshot', {
         p_room_id: roomId,
         p_user_id: userId,
       })
       if (error) throw new Error('Playback recovery unavailable')
-      this.versions.set(roomId, data?.version ?? 0)
-      if (data?.snapshot) {
+      const version = data?.version ?? 0
+      const known = this.video.version(roomId)
+      // The load also enforces the caller's lease. Never hydrate the same
+      // checkpoint over live readiness, or accept a regressing version.
+      if (!Number.isSafeInteger(version) || version < known || (data && !data.snapshot))
+        throw new Error('Invalid or stale recovery version')
+      if (version > known) {
         const state = snapshotSchema.parse(data.snapshot)
         if (
           state.playback.roomId !== roomId ||
@@ -55,8 +69,15 @@ export class PlaybackRecovery {
           state.subtitle.mediaId !== state.playback.mediaId
         )
           throw new Error('Invalid stored media identity')
+        const current = this.video.playback(roomId)
+        if (state.playback.revision < current.revision ||
+          state.subtitle.revision < this.subtitles.checkpoint(roomId).revision ||
+          (state.playback.revision === current.revision && state.playback.mediaId !== current.mediaId))
+          throw new Error('Stale recovery revision')
         this.video.restore(roomId, state.media, state.playback)
         this.subtitles.restore(roomId, state.subtitle)
+        this.video.markSaved(roomId,version)
+        this.trace('restore',roomId)
       }
       const beforeVideo = this.video.checkpoint(roomId)
       const beforeSubtitles = this.subtitles.checkpoint(roomId)
@@ -67,13 +88,16 @@ export class PlaybackRecovery {
         this.subtitles.rollback(roomId, beforeSubtitles)
         throw error
       }
-    } finally {
-      release()
-      if (this.tails.get(roomId) === tail) {
-        this.tails.delete(roomId)
-        this.versions.delete(roomId)
-      }
-    }
+    })
+  }
+
+  private trace(operation:string, roomId:string) {
+    if (process.env.NODE_ENV === 'production' || process.env.DEBUG_PLAYBACK !== '1') return
+    const {revision, updatedAt, positionSeconds, isPlaying}=this.video.playback(roomId)
+    console.debug('afterhours.persistence', {
+      operation, serverTime:Date.now(), version:this.video.version(roomId),
+      revision, updatedAt, positionSeconds, isPlaying,
+    })
   }
 
   async save(roomId: string, userId: string, hostCommand = true) {
@@ -96,13 +120,16 @@ export class PlaybackRecovery {
     })
     const { data, error } = await this.db.rpc('save_playback_snapshot', {
       p_room_id: roomId,
-      p_version: this.versions.get(roomId) ?? 0,
+      p_version: this.video.version(roomId),
       p_snapshot: snapshot,
       p_user_id: userId,
       p_host_command: hostCommand,
     })
-    if (error)
+    if (error || data !== this.video.version(roomId)+1) {
+      this.trace('save-rejected',roomId)
       throw new Error('Playback could not be saved; synchronize and retry')
-    this.versions.set(roomId, data)
+    }
+    this.video.markSaved(roomId,data)
+    this.trace(hostCommand?'command':'checkpoint',roomId)
   }
 }
