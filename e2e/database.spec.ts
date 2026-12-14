@@ -254,3 +254,30 @@ test('expired disconnect lease releases the host seat and explicit last leave cl
     }
   }
 })
+
+test('manual rejoin removes an expired local invitation and explains the rejection', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByLabel('Your name').fill('Returning host')
+  await page.getByRole('button', { name: 'Create room' }).click()
+  await expect(page.getByRole('button', { name: 'Leave room' })).toBeVisible()
+  const id = page.url().split('/').pop()!
+  await page.goto('/')
+  const admin = createClient(
+    process.env.E2E_SUPABASE_URL!,
+    process.env.E2E_SUPABASE_SECRET_KEY!,
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+    },
+  )
+  const expired = await admin
+    .from('rooms')
+    .update({ expires_at: new Date(Date.now() - 1000).toISOString() })
+    .eq('id', id)
+  expect(expired.error).toBeNull()
+  await page.getByRole('button', { name: 'Rejoin room' }).click()
+  await expect(page.getByRole('alert')).toContainText('expired')
+  await expect(page.getByRole('button', { name: 'Rejoin room' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create room' })).toBeEnabled()
+})

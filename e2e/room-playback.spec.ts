@@ -16,17 +16,19 @@ import type {
 const videoFile = resolve('e2e/fixtures/sample.webm')
 const captionsFile = resolve('e2e/fixtures/captions.srt')
 
-const test = base.extend<{ participants: (count?: number) => Promise<Page[]> }>(
+const test = base.extend<{ participants: (count?: number,touch?:boolean) => Promise<Page[]> }>(
   {
     participants: async ({ browser }, use, testInfo) => {
       const contexts: BrowserContext[] = []
       const pageErrors: string[] = []
-      await use(async (count = 2) => {
+      await use(async (count = 2,touch=false) => {
         const pages: Page[] = []
         for (let i = 0; i < count; i++) {
           const context = await browser.newContext({
             baseURL: 'http://127.0.0.1:4173',
             reducedMotion: 'reduce',
+            hasTouch:touch,
+            isMobile:touch,
           })
           contexts.push(context)
           const page = await context.newPage()
@@ -260,6 +262,14 @@ test('native subtitle cues match on both decoders and mismatch is recoverable', 
   await expect(viewer.locator('.local-readiness')).toContainText(
     'Subtitles ready',
   )
+  await viewer.locator('.film-shell').focus()
+  await viewer.keyboard.press('c')
+  await expect.poll(()=>viewer.locator('video').evaluate((v:HTMLVideoElement)=>v.textTracks[0]?.mode)).toBe('disabled')
+  await viewer.keyboard.press('c')
+  await viewer.keyboard.press(']')
+  await expect(viewer.locator('.subtitle-offset strong')).toHaveText('+0.25 s')
+  await viewer.keyboard.press('[')
+  await expect(viewer.locator('.subtitle-offset strong')).toHaveText('0 s')
   for (const [seconds, cue] of [
     [3, 'first cue'],
     [18, 'second cue'],
@@ -704,4 +714,289 @@ test('an interrupted play is retried, a denied play waits for a local gesture', 
   await enable.click()
   await expect.poll(()=>position(viewer)).toBeGreaterThan(0.3)
   await expect(enable).toHaveCount(0)
+})
+
+test('a new host target can supersede a stuck decoder seek without periodic rewrites', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  const video = viewer.locator('video')
+  await video.evaluate((v: HTMLVideoElement) => {
+    const time = Object.getOwnPropertyDescriptor(
+      HTMLMediaElement.prototype,
+      'currentTime',
+    )!
+    Object.defineProperty(v, 'currentTime', {
+      configurable: true,
+      get: () => time.get!.call(v),
+      set(target: number) {
+        // Simulate a decoder that never delivers the first requested frame.
+        v.dataset.writes = String(Number(v.dataset.writes ?? 0) + 1)
+        if (v.dataset.writes === '1') {
+          Object.defineProperties(v, {
+            seeking: { configurable: true, value: true },
+            readyState: { configurable: true, value: 1 },
+          })
+          v.dispatchEvent(new Event('seeking'))
+          return
+        }
+        Reflect.deleteProperty(v, 'seeking')
+        Reflect.deleteProperty(v, 'readyState')
+        time.set!.call(v, target)
+      },
+    })
+  })
+  await seek(host, 19)
+  await expect(viewer.getByText('Buffering locally')).toBeVisible()
+  await viewer.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  )
+  await seek(host, 6)
+  await expect.poll(() => position(viewer)).toBeCloseTo(6, 1)
+  await expect(video).toHaveAttribute('data-writes', '2')
+  await expect(viewer.getByText('Buffering locally')).toHaveCount(0)
+})
+
+test('room controls keep the same decoder in focus and fullscreen and isolate keyboard input', async ({
+  participants,
+}) => {
+  const [host] = await participants(1)
+  await create(host)
+  await host
+    .getByLabel('Choose or replace local video')
+    .setInputFiles(videoFile)
+  await ready(host)
+  const video = host.locator('video')
+  await video.evaluate((v) => (v.dataset.original = 'yes'))
+  await expect(
+    host.getByRole('button', { name: 'Play playback', exact: true }),
+  ).toBeInViewport({ ratio: 1 })
+  const bounds = await video.boundingBox()
+  const shell = await host.locator('.film-shell').boundingBox()
+  expect(Math.abs(bounds!.x + bounds!.width / 2 - shell!.x - shell!.width / 2)).toBeLessThan(1)
+  await host.locator('.film-shell').focus()
+  await host.keyboard.press('Control+k')
+  const search = host.getByRole('combobox')
+  await search.pressSequentially('fm c')
+  expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false)
+  await search.fill('focus')
+  await search.press('Enter')
+  const stage = host.locator('.film-window')
+  await expect.poll(() => stage.evaluate((n) => n.matches(':modal'))).toBe(true)
+  expect(
+    await host.evaluate(
+      () => document.elementFromPoint(20, 20)?.closest('.film-shell') !== null,
+    ),
+  ).toBe(true)
+  expect(
+    await host.evaluate(
+      () => getComputedStyle(document.documentElement).overflow,
+    ),
+  ).toBe('hidden')
+  await host.keyboard.press('Control+k')
+  await search.press('ArrowDown')
+  await expect(search).toHaveAttribute('aria-activedescendant', 'command-1')
+  await search.press('Escape')
+  await expect(search).toHaveCount(0)
+  await expect(host.locator('.film-shell')).toHaveClass(/cinema/)
+  await host.keyboard.press('m')
+  await expect(host.getByRole('button', { name: 'Unmute' })).toBeVisible()
+  await host.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await expect
+    .poll(() => host.evaluate(() => !!document.fullscreenElement))
+    .toBe(true)
+  await host.keyboard.press('?')
+  await expect(
+    host.getByRole('dialog', { name: 'Keyboard shortcuts' }),
+  ).toBeVisible()
+  await host.getByLabel('Close', { exact: true }).click()
+  await host.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await expect
+    .poll(() => host.evaluate(() => !!document.fullscreenElement))
+    .toBe(false)
+  await host.keyboard.press('Escape')
+  await expect(host.locator('.film-shell')).not.toHaveClass(/cinema/)
+  await expect(video).toHaveAttribute('data-original', 'yes')
+  await host.getByRole('slider', { name: 'Local volume' }).focus()
+  await host.keyboard.press('ArrowLeft')
+  expect(await position(host)).toBe(0)
+})
+
+test('viewer resync corrects local drift without a host command or revision change', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  await seek(host, 15)
+  await expect.poll(() => position(viewer)).toBeCloseTo(15, 1)
+  await viewer.keyboard.press('Control+k')
+  await expect(
+    viewer.getByRole('option', { name: /Seek forward/ }),
+  ).toHaveCount(0)
+  await viewer.getByRole('combobox').fill('sync insights')
+  await viewer.keyboard.press('Enter')
+  const panel = viewer.getByRole('dialog', { name: 'Sync insights' })
+  const revision = panel
+    .locator('div')
+    .filter({ hasText: /^Revision\d+$/ })
+    .last()
+  const before = await revision.innerText()
+  await viewer.locator('video').evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 2
+  })
+  await panel.getByText('Sync now').click()
+  await expect(panel.getByText('Playback synchronized.')).toBeVisible()
+  expect(await position(viewer)).toBeCloseTo(15, 1)
+  expect(await position(host)).toBeCloseTo(15, 1)
+  expect(await revision.innerText()).toBe(before)
+})
+
+test('compact invitation joins and a returning viewer can rejoin, reselect and forget', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  const url = await create(host)
+  await host.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await host.getByRole('button', { name: 'Invite', exact: true }).click()
+  await host.getByText('Copy room ID').click()
+  await expect(host.getByText('Room ID copied.')).toBeVisible()
+  expect(await host.evaluate(() => navigator.clipboard.readText())).toBe(
+    url.split('/').pop(),
+  )
+  await host.getByText('Copy invitation link').click()
+  await expect(host.getByText('Invitation link copied.')).toBeVisible()
+  const compact = await host.evaluate(() => navigator.clipboard.readText())
+  expect(compact).toMatch(/\/r\/[\w-]{22}$/)
+  await host.keyboard.press('Escape')
+  await join(viewer, compact)
+  await load(host, viewer)
+  await seek(host, 13)
+  await viewer.getByRole('button', { name: 'Leave room' }).click()
+  await viewer.getByText('Rejoin room', { exact: true }).click()
+  await expect(viewer.locator('.participant-list li')).toHaveCount(2)
+  await expect(viewer.locator('video')).toHaveCount(0)
+  await viewer.getByLabel('Choose your local copy').setInputFiles(videoFile)
+  await ready(viewer)
+  await expect.poll(() => position(viewer)).toBeCloseTo(13, 1)
+  await viewer.getByText('← Back to Afterhours').click()
+  await viewer.getByText('Forget room').click()
+  await viewer.reload()
+  await expect(viewer.getByText('Continue where you left off')).toHaveCount(0)
+})
+
+test('mobile controls, panels and music queue fit the viewport', async ({
+  participants,
+}) => {
+  const [host] = await participants(1, true)
+  await host.setViewportSize({ width: 360, height: 740 })
+  await create(host)
+  const fits = () =>
+    host.evaluate(
+      () =>
+        document.documentElement.scrollWidth <= innerWidth &&
+        Array.from(
+          document.querySelectorAll(
+            '.player-controls button,.player-controls input,.queue button,.record-controls button,.room-panel',
+          ),
+        ).every((el) => {
+          const rect = el.getBoundingClientRect()
+          return (
+            !rect.width ||
+            (rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              rect.right <=
+                (el
+                  .closest('.film-shell,.listening-room')
+                  ?.getBoundingClientRect().right ?? innerWidth))
+          )
+        }),
+    )
+  expect(await fits()).toBeTruthy()
+  await host
+    .getByLabel('Choose or replace local video')
+    .setInputFiles(videoFile)
+  await ready(host)
+  await host.getByLabel('Focus mode', { exact: true }).tap()
+  await host.getByLabel('Sync insights', { exact: true }).tap()
+  await expect(host.getByText('Estimated drift')).toBeVisible()
+  expect(await fits()).toBeTruthy()
+  await host.getByLabel('Close', { exact: true }).tap()
+  await host.setViewportSize({ width: 740, height: 360 })
+  expect(await fits()).toBeTruthy()
+  await host.getByLabel('Focus mode', { exact: true }).tap()
+  await host.setViewportSize({ width: 360, height: 740 })
+  await host.getByRole('link', { name: 'Music', exact: true }).tap()
+  await expect(
+    host.getByRole('heading', { name: 'Shared queue' }),
+  ).toBeVisible()
+  expect(await fits()).toBeTruthy()
+  await host.keyboard.press('Control+k')
+  await expect(host.getByRole('option', { name: 'Focus mode' })).toHaveCount(0)
+  await expect(host.getByRole('option', { name: 'Leave room' })).toBeVisible()
+})
+
+test('manual sync waits for local data and follows the newest host revision while blocked', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  const video = viewer.locator('video')
+  await video.evaluate((v: HTMLVideoElement) => {
+    Object.defineProperty(v, 'readyState', { configurable: true, value: 1 })
+    v.dispatchEvent(new Event('waiting'))
+  })
+  await viewer.getByRole('button', { name: 'Open sync insights' }).click()
+  const sync = viewer.getByRole('button', { name: 'Sync now' })
+  await sync.click()
+  await expect(sync).toBeDisabled()
+  await expect(viewer.getByText(/Waiting for local playback/)).toBeVisible()
+  await seek(host, 12)
+  await expect.poll(() => position(host)).toBeCloseTo(12, 1)
+  expect(await position(viewer)).toBeLessThan(1)
+  await expect(viewer.getByText('Playback synchronized.')).toHaveCount(0)
+  await video.evaluate((v: HTMLVideoElement) => {
+    Reflect.deleteProperty(v, 'readyState')
+    v.dispatchEvent(new Event('canplay'))
+  })
+  await expect(viewer.getByText('Playback synchronized.')).toBeVisible()
+  await expect.poll(() => position(viewer)).toBeCloseTo(12, 1)
+  await expect(sync).toBeEnabled()
+})
+
+test('a local decoder reload recovers the same paused target without replacing room media', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  await seek(host, 18)
+  await expect.poll(() => position(viewer)).toBeCloseTo(18, 1)
+  const video = viewer.locator('video')
+  const original = await video.getAttribute('src')
+  await video.evaluate((v: HTMLVideoElement) => {
+    Object.defineProperty(v, 'seeking', { configurable: true, value: true })
+    v.dispatchEvent(new Event('seeking'))
+    v.addEventListener('emptied', () => Reflect.deleteProperty(v, 'seeking'), {
+      once: true,
+    })
+  })
+  await viewer.getByRole('button', { name: 'Reload local video' }).click()
+  await expect(viewer.getByText('Buffering locally')).toHaveCount(0)
+  await expect
+    .poll(() =>
+      video.evaluate(
+        (v: HTMLVideoElement) =>
+          v.readyState >= 2 &&
+          !v.seeking &&
+          v.paused &&
+          Math.abs(v.currentTime - 18) < 0.1,
+      ),
+    )
+    .toBe(true)
+  await expect(video).toHaveAttribute('src', original!)
+  expect(await position(host)).toBeCloseTo(18, 1)
 })

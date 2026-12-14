@@ -31,6 +31,7 @@ import { Visualizer } from './Visualizer'
 import VinylRecord from './VinylRecord'
 import TiltedCard from '../../components/ui/TiltedCard'
 import { useRoomMusic } from './useRoomMusic'
+import Commands, { type Action } from '../../components/ui/Commands'
 import './music.css'
 
 type PresentationMode = 'vinyl' | 'artwork'
@@ -101,7 +102,9 @@ export default function MusicPlayer({
   compact,
   connected: transportConnected,
   outlet,
+  roomActions = [],
 }: {
+  roomActions?: Action[]
   outlet?: HTMLElement | null
   room: RoomSnapshot
   socket: RoomSocket
@@ -278,6 +281,49 @@ export default function MusicPlayer({
     }
     command({ type: state?.playing ? 'pause' : 'play' })
   }
+  const actions: Action[] = []
+  if (connected && track) {
+    if (ready || state?.playing)
+      actions.push({
+        group: 'Music',
+        label: state?.playing && !blocked ? 'Pause music' : 'Play music',
+        key: ' ',
+        run: toggle,
+      })
+    if (ready) {
+      for (const delta of [-5, 5])
+        actions.push({
+          group: 'Music',
+          label:
+            delta < 0 ? 'Seek backward 5 seconds' : 'Seek forward 5 seconds',
+          key: delta < 0 ? 'ArrowLeft' : 'ArrowRight',
+          run: () =>
+            command({
+              type: 'seek',
+              position: Math.max(
+                0,
+                Math.min(
+                  track.duration,
+                  (audio.current?.currentTime ?? 0) + delta,
+                ),
+              ),
+            }),
+        })
+      actions.push({
+        group: 'Music',
+        label: 'Mute / unmute',
+        key: 'm',
+        run: () => {
+          if (audio.current) audio.current.muted = !audio.current.muted
+        },
+      })
+    }
+    actions.push({
+      group: 'Music',
+      label: 'Next track',
+      run: () => command({ type: 'next' }),
+    })
+  }
   const controls = (
     <TransportControls
       playing={!!state?.playing && !blocked}
@@ -348,7 +394,9 @@ export default function MusicPlayer({
           outlet={outlet}
           className="listening-room"
           aria-label="Shared music player"
-          data-music-playing={!!state?.playing && ready && !blocked ? 'true' : 'false'}
+          data-music-playing={
+            !!state?.playing && ready && !blocked ? 'true' : 'false'
+          }
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -387,6 +435,7 @@ export default function MusicPlayer({
                 </div>
               </div>
               <SyncIndicator>{status}</SyncIndicator>
+              <Commands actions={[...actions, ...roomActions]} />
             </header>
             {displayMode === 'vinyl' ? (
               <VinylRecord
@@ -442,14 +491,14 @@ export default function MusicPlayer({
               <button
                 title="Shuffle queue order"
                 aria-label="Shuffle queue order"
-                disabled={!track}
+                disabled={!connected || !track}
                 onClick={() => command({ type: 'shuffle' })}
               >
                 <Shuffle />
               </button>
               <button
                 aria-label="Previous track"
-                disabled={!track}
+                disabled={!connected || !track}
                 onClick={() => command({ type: 'previous' })}
               >
                 <SkipBack />
@@ -457,13 +506,14 @@ export default function MusicPlayer({
               {controls}
               <button
                 aria-label="Next track"
-                disabled={!track}
+                disabled={!connected || !track}
                 onClick={() => command({ type: 'next' })}
               >
                 <SkipForward />
               </button>
               <button
-                aria-label={'Repeat ' + state?.repeat}
+                disabled={!connected || !track}
+                aria-label={'Repeat ' + (state?.repeat ?? 'off')}
                 title={'Repeat ' + (state?.repeat ?? 'off')}
                 aria-pressed={!!state && state.repeat !== 'off'}
                 onClick={() =>
@@ -510,6 +560,13 @@ export default function MusicPlayer({
               </button>
             </div>
             {loading && <p role="status">Reading local files…</p>}
+            {!loading && !state?.queue.length && (
+              <p className="queue-empty">
+                {connected
+                  ? 'Add local audio to start. Everyone selects their own matching files.'
+                  : 'Connecting to the shared queue…'}
+              </p>
+            )}
             <ol>
               {state?.queue.map((entry, i) => (
                 <li
@@ -517,6 +574,7 @@ export default function MusicPlayer({
                   aria-current={track?.id === entry.id ? 'true' : undefined}
                 >
                   <button
+                    disabled={!connected}
                     className="queue-title"
                     onClick={() => command({ type: 'select', id: entry.id })}
                   >
@@ -529,7 +587,7 @@ export default function MusicPlayer({
                   </button>
                   <button
                     aria-label={'Move ' + entry.title + ' up'}
-                    disabled={!i}
+                    disabled={!connected || !i}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i - 1 })
                     }
@@ -538,7 +596,7 @@ export default function MusicPlayer({
                   </button>
                   <button
                     aria-label={'Move ' + entry.title + ' down'}
-                    disabled={i === state.queue.length - 1}
+                    disabled={!connected || i === state.queue.length - 1}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i + 1 })
                     }
@@ -546,6 +604,7 @@ export default function MusicPlayer({
                     <ArrowDown />
                   </button>
                   <button
+                    disabled={!connected}
                     aria-label={'Remove ' + entry.title}
                     onClick={() => command({ type: 'remove', id: entry.id })}
                   >
@@ -613,11 +672,7 @@ function MiniPlayer({
   )
 }
 
-function NowPlaying({
-  track,
-}: {
-  track?: MusicState['queue'][number]
-}) {
+function NowPlaying({ track }: { track?: MusicState['queue'][number] }) {
   return (
     <div className="record-info">
       <h2>{track?.title ?? 'Choose your first track'}</h2>

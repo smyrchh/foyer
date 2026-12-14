@@ -29,7 +29,14 @@
 
 ## Shared listening and player controls
 
-- Switch between Watch and Listen in a room. Music continues in a mini-player on the watch and home routes.
+- Switch between Watch and Music in a room. Music continues in a mini-player on the watch and home routes.
 - Add multiple local MP3, WAV, M4A/AAC, OGG or FLAC files, or drop them on the listening room. Use **Match my files** to supply local copies of existing entries. Both participants can edit the queue, select a track, seek, skip, shuffle the order and set repeat.
 - Artwork and tags are read locally. Missing tags use the filename. JPEG, PNG and WebP covers up to 8 MiB are displayed. Decoding depends on the browser and codec. Playback volume is local. The spectrum display uses Web Audio after a user gesture.
-- The video stage has elapsed/remaining time, a seek preview, volume, mute, cinema, and browser-supported fullscreen/PiP controls. Focus the video stage for Space (host play/pause), arrows (host seek ±5 s), F (fullscreen) and Escape (exit cinema). The subtitle panel includes caption size, color, contrast and local timing.
+- The video stage has elapsed/remaining time, a seek preview, volume, mute, cinema, and browser-supported fullscreen/PiP controls. Use Space (host play/pause), arrows (host seek ±5 s), F (fullscreen), V (focus), M (mute), C (captions), [ and ] (caption timing) and Escape (close panel or exit focus). The subtitle panel includes caption size, color, contrast and local timing.
+
+## Room controls
+
+- Use the command icon or Cmd/Ctrl+K to search actions for the current activity. Use ↑/↓ and Enter to run a command. Press ? for available shortcuts. Text fields, sliders and select menus retain their native keys.
+- Invite lets members copy a room ID or a compact invitation and use the device share sheet where available. Both `/room/<uuid>` and `/r/<base64url>` carry the full private room identifier. Treat either as private. Compact URLs require a frontend with this route.
+- The landing page remembers the last successful room ID on this device. Rejoining always checks the existing server membership, capacity and expiry rules. Forget removes the saved invitation and refresh marker. Leaving the last seat closes the room. Reselect the original video and subtitle files after a reload.
+- Sync insights compares this decoder to the projected room position. Sync now requests a fresh snapshot for this browser. It cannot change host playback. If decoding stalls, reload the local video, or try a local remux when playing native MKV.

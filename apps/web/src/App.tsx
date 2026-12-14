@@ -1,13 +1,14 @@
 import { useEffect, useState, useRef } from 'react'
 import {
   BrowserRouter,
+  Navigate,
   Link,
   Route,
   Routes,
   useNavigate,
   useMatch,
 } from 'react-router-dom'
-import { Copy, Moon } from 'lucide-react'
+import { Share2, Moon } from 'lucide-react'
 import {
   roomIdSchema,
   type RoomAck,
@@ -19,8 +20,19 @@ import { connectRoomSocket, type RoomSocket } from './lib/room-socket'
 import MusicPlayer from './features/music/MusicPlayer'
 import LocalPlaybackRoom from './features/playback/LocalPlaybackRoom'
 import RoomCat from './components/ui/RoomCat'
-import AppBackground, { type BackgroundProfile } from './components/ui/AppBackground'
+import AppBackground, {
+  type BackgroundProfile,
+} from './components/ui/AppBackground'
 import { KeycapButton } from './components/ui/KeycapButton'
+
+import Commands, { type Action } from './components/ui/Commands'
+import Invitation from './components/ui/Invitation'
+import {
+  parseInvite,
+  rememberRoom,
+  forgetRoom,
+  isUnavailable,
+} from './lib/invite'
 
 function Brand() {
   return (
@@ -120,7 +132,15 @@ function LandingPage({
     localStorage.getItem('afterhours.username') ?? '',
   )
   const [roomId, setRoomId] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [lastRoom, setLastRoom] = useState(() => {
+    const saved = localStorage.getItem('afterhours.lastRoom')
+    return saved && roomIdSchema.safeParse(saved).success ? saved : null
+  })
+  function forget() {
+    if (lastRoom) forgetRoom(lastRoom)
+    setLastRoom(null)
+  }
+  const [busy, setBusy] = useState<'create' | 'join' | 'rejoin' | null>(null)
   const [error, setError] = useState('')
   const navigate = useNavigate()
   const validName = username.trim().length > 0 && username.trim().length <= 32
@@ -135,7 +155,7 @@ function LandingPage({
     return action(socket)
   }
   async function create() {
-    setBusy(true)
+    setBusy('create')
     setError('')
     try {
       localStorage.setItem('afterhours.username', username.trim())
@@ -143,34 +163,23 @@ function LandingPage({
         getAck(s, 'room:create', { username: username.trim() } as never),
       )
       if (!result.ok) throw new Error(result.error.message)
-      localStorage.setItem(`afterhours.room.${result.room.roomId}`, '1')
+      rememberRoom(result.room.roomId)
       onJoined(result.room)
       navigate(`/room/${result.room.roomId}`, { state: { autoJoin: true } })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create room.')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
-  async function join() {
-    const target = roomId.trim()
-    if (!target) {
-      setError('Enter a room ID or invitation URL.')
-      return
-    }
-    let parsed = target
-    try {
-      if (target.includes('/room/'))
-        parsed =
-          new URL(target).pathname.split('/').filter(Boolean).at(-1) ?? target
-    } catch {
-      /* A plain UUID is valid input too. */
-    }
-    if (!roomIdSchema.safeParse(parsed).success) {
+  async function join(previous?: string) {
+    if (busy) return
+    const parsed = parseInvite(previous ?? roomId)
+    if (!parsed) {
       setError('Enter a valid room invitation URL or UUID.')
       return
     }
-    setBusy(true)
+    setBusy(previous ? 'rejoin' : 'join')
     setError('')
     try {
       localStorage.setItem('afterhours.username', username.trim())
@@ -180,21 +189,40 @@ function LandingPage({
           username: username.trim(),
         } as never),
       )
-      if (!result.ok) throw new Error(result.error.message)
-      localStorage.setItem(`afterhours.room.${result.room.roomId}`, '1')
+      if (!result.ok) {
+        if (parsed === lastRoom && isUnavailable(result.error.code)) forget()
+        throw new Error(result.error.message)
+      }
+      rememberRoom(result.room.roomId)
       onJoined(result.room)
       navigate(`/room/${result.room.roomId}`, { state: { autoJoin: true } })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join room.')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
+  const canJoin = !!socket && validName && !authLoading && !busy
   return (
     <main className="entry">
       <div className="entry-top">
         <span>afterhours.</span>
-        <div ref={onToggleSlot} className="cat-toggle-slot" />
+        <div className="entry-actions">
+          <Commands
+            actions={
+              lastRoom && canJoin
+                ? [
+                    {
+                      label: 'Rejoin last room',
+                      group: 'Room',
+                      run: () => join(lastRoom),
+                    },
+                  ]
+                : []
+            }
+          />
+          <div ref={onToggleSlot} className="cat-toggle-slot" />
+        </div>
       </div>
       <section className="entry-content" aria-label="Create or join a room">
         <h1>
@@ -212,10 +240,10 @@ function LandingPage({
           />
           <KeycapButton
             className="button full"
-            disabled={!validName || authLoading || busy}
+            disabled={!canJoin}
             onClick={create}
           >
-            {busy ? 'Working…' : 'Create room'}
+            {busy === 'create' ? 'Creating…' : 'Create room'}
           </KeycapButton>
           <label htmlFor="room-id">Room ID or invite link</label>
           <div className="join-row">
@@ -227,12 +255,37 @@ function LandingPage({
             />
             <KeycapButton
               className="button button-secondary"
-              disabled={!validName || authLoading || busy}
-              onClick={join}
+              disabled={!canJoin}
+              onClick={() => join()}
             >
-              Join room
+              {busy === 'join' ? 'Joining…' : 'Join room'}
             </KeycapButton>
           </div>
+          {lastRoom && (
+            <section
+              className="last-room"
+              aria-label="Continue where you left off"
+            >
+              <strong>Continue where you left off</strong>
+              <code>{lastRoom}</code>
+              <div className="panel-actions">
+                <KeycapButton
+                  className="button secondary-button"
+                  disabled={!canJoin}
+                  onClick={() => join(lastRoom)}
+                >
+                  {busy === 'rejoin' ? 'Rejoining…' : 'Rejoin room'}
+                </KeycapButton>
+                <button
+                  className="text-button"
+                  disabled={!!busy}
+                  onClick={forget}
+                >
+                  Forget room
+                </button>
+              </div>
+            </section>
+          )}
           {authLoading && <p role="status">Preparing your identity…</p>}
           {(error || authError) && (
             <p className="error" role="alert">
@@ -253,6 +306,9 @@ function SessionRoutes() {
     null,
   )
   const [focusMode, setFocusMode] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const shortRoute = useMatch('/r/:code')
+  const shortId = shortRoute && parseInvite(shortRoute.pathname)
   const roomRoute = useMatch('/room/:roomId/*')
   const roomId = roomRoute?.params.roomId ?? ''
   const listening = roomRoute?.params['*'] === 'music'
@@ -266,13 +322,20 @@ function SessionRoutes() {
   const [busy, setBusy] = useState(false)
   const [connected, setConnected] = useState(false)
   const [socket, setSocket] = useState<RoomSocket | null>(null)
-  const activeId = useRef(roomId)
+  const activeId = useRef(shortId || roomId)
+  const [restoring, setRestoring] = useState(
+    () =>
+      !!activeId.current &&
+      localStorage.getItem('afterhours.room.' + activeId.current) === '1',
+  )
   const setActiveId = (id: string) => {
     activeId.current = id
   }
   const navigate = useNavigate()
   const activeRoom = room?.roomId === roomId ? room : null
-  const inviteUrl = `${location.origin}/room/${roomId}`
+  useEffect(() => {
+    setSharing(false)
+  }, [roomId, listening])
   const backgroundProfile: BackgroundProfile = !roomRoute
     ? 'landing'
     : !activeRoom
@@ -287,21 +350,30 @@ function SessionRoutes() {
     const state = (r: RoomSnapshot) => {
       if (r.status === 'open') {
         setRoom(r)
+        setRestoring(false)
         setActiveId(r.roomId)
       } else setRoom(null)
     }
-    const updateActiveRoom=(r:RoomSnapshot)=>{
-      if (r.roomId===activeId.current) state(r)
+    const updateActiveRoom = (r: RoomSnapshot) => {
+      if (r.roomId === activeId.current) state(r)
     }
     s.on('room:state', updateActiveRoom)
     s.on('room:presence', updateActiveRoom)
-    s.on('room:joined', state)
+    s.on('room:joined', (r) => {
+      rememberRoom(r.roomId)
+      state(r)
+    })
     s.on('room:error', (roomError) => {
-      if (['ROOM_EXPIRED','MEMBERSHIP_NOT_FOUND'].includes(roomError.code) && activeId.current) {
-        localStorage.removeItem('afterhours.room.' + activeId.current)
+      if (
+        ['ROOM_EXPIRED', 'MEMBERSHIP_NOT_FOUND'].includes(roomError.code) &&
+        activeId.current
+      ) {
+        if (roomError.code === 'ROOM_EXPIRED') forgetRoom(activeId.current)
+        else localStorage.removeItem('afterhours.room.' + activeId.current)
         setActiveId('')
         setRoom(null)
       }
+      setRestoring(false)
       setError(roomError.message)
     })
     s.on('connect', () => {
@@ -313,8 +385,11 @@ function SessionRoutes() {
           roomId: id,
           username: localStorage.getItem('afterhours.username') ?? '',
         } as never).then((reply) => {
-          if (!reply.ok && s.connected && activeId.current === id) {
+          if (!s.connected || activeId.current !== id) return
+          setRestoring(false)
+          if (!reply.ok) {
             setRoom(null)
+            if (isUnavailable(reply.error.code)) forgetRoom(id)
             setError(reply.error.message)
           }
         })
@@ -346,7 +421,7 @@ function SessionRoutes() {
     if (result.ok) {
       setRoom(result.room)
       localStorage.setItem('afterhours.username', username.trim())
-      localStorage.setItem(`afterhours.room.${roomId}`, '1')
+      rememberRoom(roomId)
     } else setError(result.error.message)
     setBusy(false)
   }
@@ -355,20 +430,34 @@ function SessionRoutes() {
     const result = await getAck(socket, 'room:leave', { roomId } as never)
     if (result.ok) {
       setRoom(null)
-      localStorage.removeItem(`afterhours.room.${roomId}`)
+      if (result.room.status === 'closed') forgetRoom(roomId)
+      else localStorage.removeItem(`afterhours.room.${roomId}`)
       setActiveId('')
       socket.disconnect()
       navigate('/')
     } else setError(result.error.message)
   }
-  async function copy() {
-    await navigator.clipboard.writeText(inviteUrl)
-    setError('Invitation link copied.')
-  }
+  const roomActions: Action[] = [
+    { group: 'Room', label: 'Invite to room', run: () => setSharing(true) },
+    ...(connected ? [{ group: 'Room', label: 'Leave room', run: leave }] : []),
+  ]
   return (
     <>
       <AppBackground profile={backgroundProfile} paused={focusMode} />
       <Routes>
+        <Route
+          path="/r/:code"
+          element={
+            shortId ? (
+              <Navigate replace to={'/room/' + shortId} />
+            ) : (
+              <main className="entry">
+                <p role="alert">Invalid invitation link.</p>
+                <Link to="/">Back to Afterhours</Link>
+              </main>
+            )
+          }
+        />
         <Route
           path="/"
           element={
@@ -377,6 +466,8 @@ function SessionRoutes() {
               socket={socket}
               onToggleSlot={setCatToggleSlot}
               onJoined={(r) => {
+                setRestoring(false)
+                setError('')
                 setRoom(r)
                 setActiveId(r.roomId)
               }}
@@ -395,44 +486,57 @@ function SessionRoutes() {
                 <section
                   className={`room-card lobby${activeRoom ? ' has-watch-room' : ''}`}
                 >
-                  <p className="eyebrow">PRIVATE ROOM</p>
-                  <h1>{activeRoom ? 'Room' : 'Join the room'}</h1>
-                  <p className="room-id">
-                    Room <code>{roomId}</code>
-                  </p>
+                  {!activeRoom && (
+                    <>
+                      <h1>Join the room</h1>
+                      <p className="room-id">
+                        Room <code>{roomId}</code>
+                      </p>
+                    </>
+                  )}
                   {authLoading ? (
                     <p role="status">Restoring your identity…</p>
                   ) : authError ? (
                     <p className="error" role="alert">
                       {authError}
                     </p>
+                  ) : restoring && !activeRoom && !error ? (
+                    <p role="status">Rejoining your room…</p>
                   ) : activeRoom ? (
                     <>
                       <div className="lobby-actions">
-                        <KeycapButton className="button" onClick={copy}>
-                          <Copy size={15} />
-                          Copy invitation link
-                        </KeycapButton>
+                        <nav className="media-nav" aria-label="Room media">
+                          <Link
+                            aria-current={!listening ? 'page' : undefined}
+                            to={'/room/' + roomId}
+                          >
+                            Watch
+                          </Link>
+                          <Link
+                            aria-current={listening ? 'page' : undefined}
+                            to={'/room/' + roomId + '/music'}
+                          >
+                            Music
+                          </Link>
+                        </nav>
                         <span role="status">
                           {connected ? 'Connected' : 'Reconnecting…'}
                         </span>
+                        <KeycapButton
+                          className="button secondary-button"
+                          onClick={() => setSharing(true)}
+                        >
+                          <Share2 size={15} /> Invite
+                        </KeycapButton>
+                        {sharing && (
+                          <Invitation
+                            roomId={roomId}
+                            close={() => setSharing(false)}
+                          />
+                        )}
                       </div>
                       {socket && identity && (
                         <>
-                          <nav className="media-nav" aria-label="Room media">
-                            <Link
-                              aria-current={!listening ? 'page' : undefined}
-                              to={'/room/' + roomId}
-                            >
-                              Watch
-                            </Link>
-                            <Link
-                              aria-current={listening ? 'page' : undefined}
-                              to={'/room/' + roomId + '/music'}
-                            >
-                              Music
-                            </Link>
-                          </nav>
                           {listening && <div ref={setMusicOutlet} />}
                           <div hidden={listening}>
                             <LocalPlaybackRoom
@@ -441,17 +545,24 @@ function SessionRoutes() {
                               key={roomId}
                               room={activeRoom}
                               socket={socket}
+                              active={!listening}
+                              roomActions={roomActions}
                               onFocusModeChange={setFocusMode}
                             />
                           </div>
                         </>
                       )}
-                      <button className="button leave-button" onClick={leave}>
+                      <button
+                        className="button leave-button"
+                        disabled={!connected}
+                        onClick={leave}
+                      >
                         Leave room
                       </button>
                     </>
                   ) : (
                     <>
+                      <Commands actions={[]} />
                       <label htmlFor="join-name">Your name</label>
                       <input
                         id="join-name"
@@ -490,6 +601,7 @@ function SessionRoutes() {
           socket={socket}
           userId={identity.userId}
           outlet={musicOutlet}
+          roomActions={roomActions}
           compact={!activeRoom || !listening}
           connected={connected}
         />

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useState, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import { Play, Pause, Volume2, VolumeX } from 'lucide-react'
 import { KeycapButton } from '../ui/KeycapButton'
 
@@ -94,14 +94,28 @@ export function MediaTimeline({
 }
 export function VolumeControl({
   element,
+  disabled = false,
 }: {
+  disabled?: boolean
   element: RefObject<HTMLMediaElement>
 }) {
   const [value, setValue] = useState(element.current?.volume ?? 1)
   const [muted, setMuted] = useState(element.current?.muted ?? false)
+  useEffect(() => {
+    const media = element.current
+    if (!media) return
+    const read = () => {
+      setValue(media.volume)
+      setMuted(media.muted)
+    }
+    read()
+    media.addEventListener('volumechange', read)
+    return () => media.removeEventListener('volumechange', read)
+  }, [element])
   return (
     <div className="volume-control">
       <KeycapButton
+        disabled={disabled}
         aria-label={muted ? 'Unmute' : 'Mute'}
         onClick={() => {
           if (element.current) {
@@ -113,6 +127,7 @@ export function VolumeControl({
         {muted || !value ? <VolumeX /> : <Volume2 />}
       </KeycapButton>
       <input
+        disabled={disabled}
         aria-label="Local volume"
         type="range"
         min={0}

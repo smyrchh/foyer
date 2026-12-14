@@ -57,11 +57,16 @@ function initialPosition(): Point {
 }
 
 const OBSTACLE_SELECTOR =
-  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue'
+  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue, .listen-main header, .sync-summary, .mini-player, summary, .participant-list, .video-stage, .local-readiness, .room-id, .record-info'
 
-function isOccupied(p: Point): boolean {
-  return Array.from(document.querySelectorAll(OBSTACLE_SELECTOR)).some((el) => {
-    const r = el.getBoundingClientRect()
+function obstacles() {
+  return Array.from(document.querySelectorAll(OBSTACLE_SELECTOR), (el) =>
+    el.getBoundingClientRect(),
+  )
+}
+
+function isOccupied(p: Point, bounds = obstacles()): boolean {
+  return bounds.some((r) => {
     return (
       r.width > 0 &&
       r.height > 0 &&
@@ -359,10 +364,48 @@ export default function RoomCat({
       }
     }
 
-    const onResize = () => {
-      posRef.current = clamp(posRef.current)
-      draw()
+    // Route changes, scrolling and media loads can move controls under a
+    // stationary companion. Read bounds once per layout, even in reduced motion.
+    let layoutFrame = 0
+    const place = () => {
+      layoutFrame = 0
+      if (dragRef.current || document.hidden || document.fullscreenElement)
+        return
+      const bounds = obstacles()
+      let next: Point | null = clamp(posRef.current)
+      if (isOccupied(next, bounds)) {
+        next = null
+        targetRef.current = null
+        for (let y = EDGE_MARGIN; y < innerHeight && !next; y += 32) {
+          for (const x of [
+            innerWidth - CAT_SIZE - EDGE_MARGIN,
+            EDGE_MARGIN,
+            (innerWidth - CAT_SIZE) / 2,
+          ]) {
+            const point = clamp({ x, y })
+            if (!isOccupied(point, bounds)) {
+              next = point
+              break
+            }
+          }
+        }
+      }
+      setHidden(!next)
+      if (next) {
+        posRef.current = next
+        draw()
+      }
     }
+    const onResize = () => {
+      if (!layoutFrame) layoutFrame = requestAnimationFrame(place)
+    }
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(onResize)
+    observer?.observe(document.body)
+    window.addEventListener('scroll', onResize, { passive: true })
+    window.addEventListener('pointerup', onResize)
 
     const onVisibility = () => {
       window.clearTimeout(loopTimer)
@@ -392,6 +435,10 @@ export default function RoomCat({
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('resize', onResize)
+      window.removeEventListener('scroll', onResize)
+      window.removeEventListener('pointerup', onResize)
+      observer?.disconnect()
+      cancelAnimationFrame(layoutFrame)
       document.removeEventListener('visibilitychange', onVisibility)
       document.removeEventListener('fullscreenchange', onVisibility)
     }

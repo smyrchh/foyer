@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useImperativeHandle,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import type {
   FeatureAck,
@@ -16,7 +23,12 @@ import {
 
 type Prepared = Awaited<ReturnType<typeof prepareSubtitleFile>>
 
+export type CaptionActions = {
+  toggle: () => void
+  adjust: (delta: number) => void
+}
 type Props = {
+  controls?: RefObject<CaptionActions>
   roomId: string
   userId: string
   mediaId: string | null
@@ -41,6 +53,7 @@ function failure<T>(message: string): FeatureAck<T> {
 }
 
 export default function SubtitleControls({
+  controls,
   roomId,
   userId,
   mediaId,
@@ -401,6 +414,12 @@ export default function SubtitleControls({
     if (nextEnabled && state?.subtitle && preparedRef.current)
       void reportReadiness(state, 'ready')
   }
+
+  useImperativeHandle(controls, () => ({
+    toggle: toggleCaptions,
+    adjust: (delta) =>
+      setOffsetSeconds((value) => clampSubtitleOffset(value + delta)),
+  }))
 
   const offsetLabel = `${offsetSeconds > 0 ? '+' : ''}${offsetSeconds.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')} s`
 
