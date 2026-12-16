@@ -50,6 +50,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    optimizeDeps: { include: ['mediabunny', '@mediabunny/ac3'] },
+    worker: { format: 'es' },
     resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
     server: { port: 5173, strictPort: true },
     build: { outDir: 'dist', emptyOutDir: true },

@@ -28,6 +28,7 @@ export type CaptionActions = {
   adjust: (delta: number) => void
 }
 type Props = {
+  embedded?: { file: File; tracks: import('./engine/plan').Caption[] }
   controls?: RefObject<CaptionActions>
   roomId: string
   userId: string
@@ -53,6 +54,7 @@ function failure<T>(message: string): FeatureAck<T> {
 }
 
 export default function SubtitleControls({
+  embedded,
   controls,
   roomId,
   userId,
@@ -81,6 +83,13 @@ export default function SubtitleControls({
   const reportKey = useRef('')
   const activeTrackKey = useRef('')
   const previousMediaId = useRef(mediaId)
+  const extraction = useRef<AbortController | null>(null)
+  const [reading, setReading] = useState(false)
+  useEffect(() => {
+    setReading(false)
+    return () => extraction.current?.abort()
+  }, [embedded?.file, mediaId])
+
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -360,6 +369,35 @@ export default function SubtitleControls({
     }
   }
 
+  async function readEmbedded(id: number) {
+    const track = embedded?.tracks.find((t) => t.id === id)
+    if (!track?.supported || !embedded) return
+    extraction.current?.abort()
+    const controller = new AbortController()
+    extraction.current = controller
+    setReading(true)
+    try {
+      const { extractText } = await import('./matroska')
+      const cues = await extractText(embedded.file, id, controller.signal)
+      controller.signal.throwIfAborted()
+      const language = /^[a-z]{2,3}$/i.test(track.language)
+        ? track.language
+        : 'und'
+      await chooseFile(
+        new File([serializeWebVtt(cues)], `Embedded-${id}.${language}.vtt`),
+      )
+    } catch (error) {
+      if (!controller.signal.aborted)
+        onError(
+          error instanceof Error
+            ? error.message
+            : 'Could not extract embedded subtitles. Choose an SRT or VTT file.',
+        )
+    } finally {
+      if (extraction.current === controller) setReading(false)
+    }
+  }
+
   async function chooseFile(file?: File) {
     if (!file) return
     setBusy(true)
@@ -443,6 +481,42 @@ export default function SubtitleControls({
           </p>
         </div>
         <div className="subtitle-actions">
+          {!!embedded?.tracks.length && (
+            <>
+              <select
+                className="embedded-track"
+                aria-label="Embedded subtitles"
+                value=""
+                disabled={reading || busy || !mediaId}
+                onChange={(e) => void readEmbedded(Number(e.target.value))}
+              >
+                <option value="" disabled>
+                  {reading ? 'Reading local cues…' : 'Embedded subtitles'}
+                </option>
+                {embedded.tracks.map((t) => (
+                  <option key={t.id} value={t.id} disabled={!t.supported}>
+                    {[
+                      t.id,
+                      t.name,
+                      t.language,
+                      t.codec,
+                      !t.supported && 'Use external SRT/VTT',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </option>
+                ))}
+              </select>
+              {reading && !busy && (
+                <button
+                  type="button"
+                  onClick={() => extraction.current?.abort()}
+                >
+                  Cancel extraction
+                </button>
+              )}
+            </>
+          )}
           <button
             type="button"
             className="button secondary-button"
@@ -456,7 +530,7 @@ export default function SubtitleControls({
             type="button"
             className="button secondary-button"
             aria-label="Choose local SRT or WebVTT subtitle file"
-            disabled={!mediaId || busy}
+            disabled={!mediaId || busy || reading}
             onClick={() => inputRef.current?.click()}
           >
             {isHost ? 'Select room subtitles' : 'Choose my subtitles'}

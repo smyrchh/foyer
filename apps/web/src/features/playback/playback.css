@@ -658,3 +658,22 @@ html:has(.film-window:modal, .room-panel:modal) {
     transition: none;
   }
 }
+
+.local-tracks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  font-size: .84rem;
+  color: var(--muted, #a0a39a);
+}
+.local-tracks label { min-width: 0; display: flex; align-items: center; gap: .5rem; }
+.local-tracks select, .embedded-track {
+  min-width: 0;
+  max-width: 100%;
+  padding: .55rem;
+  color: var(--text, #e8e7df);
+  background: var(--surface, #222725);
+  border: 1px solid #8d9e8766;
+  border-radius: .35rem;
+}

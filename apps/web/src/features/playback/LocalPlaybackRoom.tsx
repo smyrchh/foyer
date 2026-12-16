@@ -28,6 +28,8 @@ import type {
 } from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import './playback.css'
+import type { LocalSource } from './engine/prepare'
+import Tracks from './engine/Tracks'
 import {
   MediaTimeline,
   MediaPlayerShell,
@@ -627,19 +629,29 @@ export default function LocalPlaybackRoom({
   }, [isHost, localMetadata, localStatus, mediaState, reconcileLocalFile])
 
   const processing = useRef<AbortController | null>(null)
-  const temporaryMedia = useRef<(() => Promise<void>) | null>(null)
+  const failedUrl = useRef<string | null>(null)
+  const sourceRef = useRef<LocalSource | null>(null)
+  const [bufferedTo, setBufferedTo] = useState(0)
+  const [source, setSource] = useState<LocalSource | null>(null)
+  useLayoutEffect(() => {
+    if (source && videoRef.current) source.attach?.(videoRef.current)
+  }, [source])
   const [processingMessage, setProcessingMessage] = useState('')
   useEffect(
     () => () => {
       processing.current?.abort()
-      void temporaryMedia.current?.()
+      sourceRef.current?.dispose()
     },
     [],
   )
 
   const [nativeMkv, setNativeMkv] = useState(false)
   const localRetryUrl = useRef<string | null>(null)
-  async function chooseFile(selected: File | undefined, forceRemux = false) {
+  async function chooseFile(
+    selected: File | undefined,
+    forceRemux = false,
+    audioId?: number,
+  ) {
     if (!selected) return
     processing.current?.abort()
     const controller = new AbortController()
@@ -652,11 +664,12 @@ export default function LocalPlaybackRoom({
     if (!mime) {
       if (codecTimeoutRef.current !== null)
         window.clearTimeout(codecTimeoutRef.current)
-      void temporaryMedia.current?.()
-      temporaryMedia.current = null
+      sourceRef.current?.dispose()
+      sourceRef.current = null
+      setSource(null)
       invalidatePlay()
       pending.current = null
-      localStatusRef.current='unsupported'
+      localStatusRef.current = 'unsupported'
       fileRef.current = selected
       setObjectUrl(null)
       objectUrlRef.current = null
@@ -682,53 +695,87 @@ export default function LocalPlaybackRoom({
       }
       return
     }
-    let playbackBlob: Blob = selected
-    let release: (() => Promise<void>) | null = null
+    setError('')
+    setProcessingMessage('Inspecting local streams…')
+    let prepared: LocalSource | undefined
+    const fail = (message: string) => {
+      if (!prepared || sourceRef.current !== prepared) return
+      failedUrl.current = prepared.url
+      prepared.dispose()
+      if (codecTimeoutRef.current !== null)
+        window.clearTimeout(codecTimeoutRef.current)
+      invalidatePlay()
+      videoRef.current?.pause()
+      playerCanPlayRef.current = false
+      setPlayerStatus('error')
+      localStatusRef.current = 'unsupported'
+      localMetadataRef.current = null
+      setLocalMetadata(null)
+      setLocalStatus('unsupported')
+      setProcessingMessage('')
+      setError(message)
+      reconcileLocalFile(mediaStateRef.current)
+    }
+    const retry = forceRemux && fileRef.current === selected
+    const keepIdentity =
+      retry &&
+      (localStatusRef.current === 'ready' ||
+        localRetryUrl.current === objectUrlRef.current)
     try {
-      if (mime === 'video/x-matroska') {
-        setProcessingMessage('Inspecting MKV…')
-        const { prepareMkv } = await import('./mkv')
-        const prepared = await prepareMkv(
-          selected,
-          controller.signal,
-          (message) => {
-            if (!controller.signal.aborted) setProcessingMessage(message)
-          },
-          forceRemux,
-        )
-        if (controller.signal.aborted) {
-          await prepared.cleanup()
-          return
-        }
-        playbackBlob = prepared.blob
-        release = prepared.cleanup
+      const { prepare } = await import('./engine/prepare')
+      controller.signal.throwIfAborted()
+      prepared = await prepare(
+        selected,
+        controller.signal,
+        (message) => {
+          if (!controller.signal.aborted) setProcessingMessage(message)
+        },
+        fail,
+        {
+          force: forceRemux,
+          audioId,
+          position: retry ? (videoRef.current?.currentTime ?? 0) : 0,
+        },
+      )
+      if (controller.signal.aborted) {
+        prepared.dispose()
+        URL.revokeObjectURL(prepared.url)
+        return
       }
     } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Could not process this MKV.',
-        )
-      if (processing.current === controller) setProcessingMessage('')
+      if (controller.signal.aborted) return
+      setProcessingMessage('')
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not inspect local media. Try another copy.',
+      )
+      if (!objectUrlRef.current || localStatusRef.current !== 'ready') {
+        localStatusRef.current = 'unsupported'
+        setLocalStatus('unsupported')
+        localMetadataRef.current = null
+        setLocalMetadata(null)
+        reconcileLocalFile(mediaStateRef.current)
+      }
       return
     }
-    setProcessingMessage('')
-    await temporaryMedia.current?.()
-    if (controller.signal.aborted) {
-      await release?.()
-      return
-    }
-    temporaryMedia.current = release
-    setNativeMkv(mime === 'video/x-matroska' && playbackBlob === selected)
+    sourceRef.current?.dispose()
+    sourceRef.current = prepared
+    setSource(prepared)
+    setBufferedTo(0)
+    setProcessingMessage(prepared.attach ? prepared.mode + ' locally…' : '')
+    setNativeMkv(
+      mime === 'video/x-matroska' && prepared.mode === 'Direct playback',
+    )
     invalidatePlay()
     pending.current = null
     editingTimeline.current = false
     deferred.current = false
-    const url = URL.createObjectURL(playbackBlob)
+    const url = prepared.url
     fileRef.current = selected
     objectUrlRef.current = url
-    localRetryUrl.current = forceRemux ? url : null
+    failedUrl.current = null
+    localRetryUrl.current = keepIdentity ? url : null
     setFile(selected)
     setObjectUrl(url)
     setLocalMetadata(null)
@@ -737,7 +784,7 @@ export default function LocalPlaybackRoom({
     setLocalStatus('checking')
     localStatusRef.current = 'checking'
     setPlayerStatus('loading')
-    setCurrentTime(0)
+    setCurrentTime(prepared.start)
     setError('')
     setAutoplayBlocked(false)
     playerCanPlayRef.current = false
@@ -747,19 +794,9 @@ export default function LocalPlaybackRoom({
       window.clearTimeout(codecTimeoutRef.current)
     codecTimeoutRef.current = window.setTimeout(() => {
       if (objectUrlRef.current !== url || playerCanPlayRef.current) return
-      setPlayerStatus('error')
-      setLocalStatus('unsupported')
-      localStatusRef.current = 'unsupported'
-      setError(
-        'The browser could not prepare this video. This MP4/WebM may use an unsupported codec.',
+      fail(
+        'The local decoder could not prepare a frame. Retry or choose a different audio track or browser.',
       )
-      const media = mediaStateRef.current?.media
-      if (media)
-        void setMediaReadiness(socket, {
-          roomId,
-          mediaId: media.mediaId,
-          status: 'unsupported',
-        })
     }, 15000)
   }
 
@@ -787,7 +824,7 @@ export default function LocalPlaybackRoom({
         setLocalStatus('checking')
         localStatusRef.current = 'checking'
         const result = await selectMedia(socket, { roomId, media: metadata })
-        if (fileRef.current !== selected || objectUrlRef.current !== url) return
+        if (fileRef.current !== selected || objectUrlRef.current !== url || failedUrl.current === url) return
         if (!result.ok) {
           setError(result.error.message)
           return
@@ -802,7 +839,7 @@ export default function LocalPlaybackRoom({
           mediaId: result.value.mediaState.media!.mediaId,
           status: 'ready',
         })
-        if (fileRef.current !== selected || objectUrlRef.current !== url) return
+        if (fileRef.current !== selected || objectUrlRef.current !== url || failedUrl.current === url) return
         if (!readiness.ok) {
           setError(readiness.error.message)
           return
@@ -835,7 +872,8 @@ export default function LocalPlaybackRoom({
     const video = event.currentTarget
     const selected = fileRef.current
     const url = objectUrlRef.current
-    if (!selected || !url || video.src !== url) return
+    if (!selected || !url || video.src !== url || failedUrl.current === url)
+      return
     const mime = supportedVideoMime(selected)
     if (!mime) {
       if (codecTimeoutRef.current !== null)
@@ -851,14 +889,31 @@ export default function LocalPlaybackRoom({
     setPlayerStatus('loading')
     setError('')
     try {
-      const metadata = await createFileMetadata(selected, video.duration, mime)
-      if (fileRef.current !== selected || objectUrlRef.current !== url) return
+      const activeSource = sourceRef.current
+      if (activeSource?.start && activeSource.url === url)
+        video.currentTime = activeSource.start
+      const metadata = await createFileMetadata(
+        selected,
+        activeSource?.info.duration ?? video.duration,
+        mime,
+      )
+      if (
+        fileRef.current !== selected ||
+        objectUrlRef.current !== url ||
+        failedUrl.current === url
+      )
+        return
       localMetadataRef.current = metadata
       setLocalMetadata(metadata)
       if (playerCanPlayRef.current)
         await publishPreparedMedia(metadata, selected, url)
     } catch (cause) {
-      if (fileRef.current !== selected || objectUrlRef.current !== url) return
+      if (
+        fileRef.current !== selected ||
+        objectUrlRef.current !== url ||
+        failedUrl.current === url
+      )
+        return
       setLocalStatus('unsupported')
       localStatusRef.current = 'unsupported'
       setPlayerStatus('error')
@@ -943,7 +998,7 @@ export default function LocalPlaybackRoom({
 
   function onDecoderEvent(event:SyntheticEvent<HTMLVideoElement>) {
     const video=event.currentTarget
-    if(video.src!==objectUrlRef.current || videoRef.current!==video)return
+    if(video.src!==objectUrlRef.current || videoRef.current!==video || video.src===failedUrl.current)return
     const status=sampleDecoder(video)
     if (event.type !== 'timeupdate') tracePlayback(event.type,'decoder',video,playbackRef.current,socket.connected)
     if(event.type==='timeupdate'||event.type==='seeked'||event.type==='ended')setCurrentTime(video.currentTime)
@@ -959,6 +1014,7 @@ export default function LocalPlaybackRoom({
       if (codecTimeoutRef.current !== null) window.clearTimeout(codecTimeoutRef.current)
       codecTimeoutRef.current=null
       playerCanPlayRef.current=true
+      setProcessingMessage('')
       const metadata=localMetadataRef.current
       const selected=fileRef.current
       if(metadata && selected) void publishPreparedMedia(metadata,selected,video.src)
@@ -1204,6 +1260,11 @@ export default function LocalPlaybackRoom({
                   onPause={onDecoderEvent}
                   onEmptied={onDecoderEvent}
                   onTimeUpdate={onDecoderEvent}
+                  onProgress={event => {
+                    const ranges = event.currentTarget.buffered
+                    if (source?.attach && ranges.length)
+                      setBufferedTo(Math.floor(ranges.end(ranges.length - 1)))
+                  }}
                   onEnded={(event) => {
                     onDecoderEvent(event)
                     if (
@@ -1216,6 +1277,9 @@ export default function LocalPlaybackRoom({
                   }}
                   onError={(event) => {
                     if (event.currentTarget.src !== objectUrlRef.current) return
+                    failedUrl.current = event.currentTarget.src
+                    sourceRef.current?.dispose()
+                    setProcessingMessage('')
                     invalidatePlay()
                     playerCanPlayRef.current = false
                     localMetadataRef.current = null
@@ -1227,6 +1291,7 @@ export default function LocalPlaybackRoom({
                     setLocalStatus('unsupported')
                     localStatusRef.current = 'unsupported'
                     setError(
+                      source?.attach ? 'The browser rejected the prepared stream. Retry or choose another audio track.' :
                       'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
                     )
                     const media = mediaStateRef.current?.media
@@ -1416,12 +1481,30 @@ export default function LocalPlaybackRoom({
                   <button
                     onClick={() => {
                       processing.current?.abort()
+                      if (sourceRef.current?.attach && !playerCanPlayRef.current) {
+                        sourceRef.current.dispose()
+                        sourceRef.current = null
+                        setSource(null)
+                        setFile(null)
+                        fileRef.current = null
+                        setObjectUrl(null)
+                        objectUrlRef.current = null
+                        localMetadataRef.current = null
+                        setLocalMetadata(null)
+                        localStatusRef.current = 'waiting'
+                        setLocalStatus('waiting')
+                        if (codecTimeoutRef.current !== null) window.clearTimeout(codecTimeoutRef.current)
+                      }
                       setProcessingMessage('')
+                      setError('Local processing cancelled. Choose a file to try again.')
                     }}
                   >
                     Cancel processing
                   </button>
                 </div>
+              )}
+              {source && file && playerStatus === 'error' && !processingMessage && !nativeMkv && (
+                <button className="button" onClick={() => chooseFile(file, true, source.audioId)}>Retry local playback</button>
               )}
               {nativeMkv &&
                 file &&
@@ -1446,9 +1529,12 @@ export default function LocalPlaybackRoom({
                       if (!video) return
                       invalidatePlay()
                       deferred.current = true
-                      playerCanPlayRef.current = false
                       lastApplied.current = null
-                      video.load()
+                      if (source?.attach && file) void chooseFile(file, true, source.audioId)
+                      else {
+                        playerCanPlayRef.current = false
+                        video.load()
+                      }
                     }}
                   >
                     Reload local video
@@ -1505,6 +1591,7 @@ export default function LocalPlaybackRoom({
         </button>
       </div>
 
+      {source && file && <Tracks source={source} bufferedTo={bufferedTo ? formatTime(bufferedTo) : undefined} busy={!!processingMessage} onSelect={id => void chooseFile(file, true, id)} />}
       <details className="caption-settings">
         <summary>
           <span>Subtitles &amp; appearance</span>
@@ -1513,6 +1600,7 @@ export default function LocalPlaybackRoom({
           )}
         </summary>
         <SubtitleControls
+          embedded={localIsReady && file && source ? {file, tracks:source.info.captions} : undefined}
           controls={captions}
           roomId={roomId}
           userId={userId}
