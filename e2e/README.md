@@ -71,3 +71,14 @@ On December 10, 2026, the final local run on macOS with Node 22.23.4 and Playwri
 References: [Playwright browser isolation](https://playwright.dev/docs/browser-contexts), [managed test servers](https://playwright.dev/docs/test-webserver), and [file inputs](https://playwright.dev/docs/input#upload-files).
 
 On December 11, 2026, `npm run test:e2e:local` passed all **nine** tests in **55.9 seconds** against real Docker Supabase (CLI 3.6.0, PostgreSQL 17), using Node 22.23.4. The existing 54 Vitest tests and production build also passed during this local-setup increment. The stack was stopped afterward because of the documented port-binding limitation; data was preserved. Production was not contacted. No application source or migration was changed.
+
+### Media engine fixtures
+
+The older sample.mkv is silent VP8. The new Vorbis case uses a separate fixture. Recreate the added media with FFmpeg from the repository root.
+
+```sh
+ffmpeg -i e2e/fixtures/sample.webm -f lavfi -i sine=frequency=220:sample_rate=48000 -t 8 -c:v copy -c:a libvorbis e2e/fixtures/vp8-vorbis.mkv
+ffmpeg -f lavfi -i testsrc2=size=128x72:rate=5 -f lavfi -i sine=frequency=440:sample_rate=48000 -f lavfi -i sine=frequency=880:sample_rate=48000 -i e2e/fixtures/captions.srt -t 75 -map 0 -map 1 -map 2 -map 3 -c:v libx264 -crf 38 -g 10 -c:a:0 aac -b:a:0 32k -c:a:1 ac3 -b:a:1 48k -c:s srt -metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -metadata:s:s:0 language=eng e2e/fixtures/tracks.mkv
+```
+
+Chromium tests selectively deny native Matroska support or VP8 playback declarations to exercise other capability paths. The files, WebCodecs, workers, SourceBuffer, native text tracks and audio analysis remain real. These capability profiles do not establish cross-engine support. See [media engine](../docs/MEDIA_ENGINE.md).

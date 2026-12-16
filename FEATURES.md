@@ -7,6 +7,7 @@
 - Room entry form, invite route, participant lobby, presence display, host badge and copy-link action.
 - Local MP4/WebM/MKV selection, drag and drop, metadata extraction, sampled SHA-256 matching, per-participant readiness and file replacement.
 - Host-authorized synchronized play, pause and seek over Socket.IO with server revisions/timestamps, periodic drift correction, reconnect sync and late-join state.
+- [Local media engine](docs/MEDIA_ENGINE.md) with native playback, incremental remuxing, capability-based WebCodecs conversion, optional AC-3 decoding, local audio switching and embedded Matroska UTF-8 text extraction.
 - Local SRT and WebVTT subtitles with UTF-8 parsing, full-file SHA-256 matching, native video text tracks, per-participant readiness, local skip/enable controls, timing offset and caption-size controls.
 - Responsive Afterhours design system and cinematic landing page, including decorative watch-room preview and mobile navigation.
 - npm workspaces for web, server, and contracts.

@@ -1,7 +1,8 @@
 import {
   Input,
   BlobSource,
-  ALL_FORMATS,
+  MATROSKA,
+  WEBM,
   Output,
   Mp4OutputFormat,
   WebMOutputFormat,
@@ -10,7 +11,7 @@ import {
 } from 'mediabunny'
 import { inspectMatroska } from './matroska'
 
-async function nativeDecodeProbe(file: File, signal: AbortSignal) {
+export async function nativeDecodeProbe(file: File, signal: AbortSignal) {
   signal.throwIfAborted()
   const video = document.createElement('video')
   const url = URL.createObjectURL(file)
@@ -63,7 +64,7 @@ export async function prepareMkv(
 ): Promise<{ blob: Blob; cleanup: () => Promise<void> }> {
   const input = new Input({
     source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }),
-    formats: ALL_FORMATS,
+    formats: [WEBM, MATROSKA],
   })
   let conversion: Conversion | undefined
   let writable: FileSystemWritableFileStream | undefined

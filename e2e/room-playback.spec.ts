@@ -426,6 +426,7 @@ test('matching original MKV files and captions survive a backend crash', async (
   request,
 }) => {
   const [host, viewer] = await participants()
+  await withoutNativeMkv(viewer)
   await join(viewer, await create(host))
   const mkv = resolve('e2e/fixtures/sample.mkv')
   await host.getByLabel('Choose or replace local video').setInputFiles(mkv)
@@ -490,13 +491,14 @@ test('matching original MKV files and captions survive a backend crash', async (
   await expect.poll(() => position(viewer)).toBeCloseTo(5, 0)
 })
 
-for (const format of ['mp4', 'mkv']) {
+for (const format of ['mp4', 'mkv', 'streamed mkv']) {
   test(`two local ${format} decoders produce frames after multi-minute seeks`, async ({
     participants,
   }) => {
     const [host, viewer] = await participants()
+    if (format === 'streamed mkv') await withoutNativeMkv(viewer)
     await join(viewer, await create(host))
-    const file = resolve(`e2e/fixtures/seek-six-minutes.${format}`)
+    const file = resolve(`e2e/fixtures/seek-six-minutes.${format === 'streamed mkv' ? 'mkv' : format}`)
     await host.getByLabel('Choose or replace local video').setInputFiles(file)
     await ready(host)
     await viewer.getByLabel('Choose your local copy').setInputFiles(file)
@@ -999,4 +1001,223 @@ test('a local decoder reload recovers the same paused target without replacing r
     .toBe(true)
   await expect(video).toHaveAttribute('src', original!)
   expect(await position(host)).toBeCloseTo(18, 1)
+})
+
+// Exercise MSE on Chromium builds which can otherwise play Matroska natively.
+// Only disable the container claim. The decoders and streaming APIs stay real.
+async function withoutNativeMkv(page: Page) {
+  await page.addInitScript(() => {
+    const probe = HTMLMediaElement.prototype.canPlayType
+    HTMLMediaElement.prototype.canPlayType = function (mime) {
+      return mime.includes('matroska') ? '' : probe.call(this, mime)
+    }
+  })
+}
+
+async function decodedAt(page: Page, seconds: number) {
+  await expect
+    .poll(() =>
+      page
+        .locator('video')
+        .evaluate(
+          (v: HTMLVideoElement, t) =>
+            v.readyState >= 2 &&
+            !v.seeking &&
+            Math.abs(v.currentTime - t) < 0.6,
+          seconds,
+        ),
+    )
+    .toBe(true)
+}
+
+test('local audio switch, embedded captions and out-of-buffer seeks follow one room timeline', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  const file = resolve('e2e/fixtures/tracks.mkv')
+  for (const page of [host, viewer]) {
+    await page
+      .getByLabel(
+        page === host
+          ? 'Choose or replace local video'
+          : 'Choose your local copy',
+      )
+      .setInputFiles(file)
+    await ready(page)
+    await expect(page.locator('.local-tracks')).toContainText('Remuxing to MP4')
+    await expect(
+      page.getByLabel('Local audio track').locator('option'),
+    ).toHaveCount(2)
+    await page.getByText('Subtitles & appearance', { exact: true }).click()
+    await page.getByLabel('Embedded subtitles').selectOption({ index: 1 })
+    await expect(page.locator('.local-readiness')).toContainText(
+      'Subtitles ready',
+    )
+  }
+  await seek(host, 17)
+  await decodedAt(viewer, 17)
+  const track = viewer.getByLabel('Local audio track')
+  await track.selectOption({ index: 1 })
+  await expect(viewer.locator('.local-tracks')).toContainText(
+    'Transcoding audio',
+  )
+  await ready(viewer)
+  await decodedAt(viewer, 17)
+  await expect(host.getByLabel('Local audio track')).toHaveValue('2')
+  await expect(track).toHaveValue('3')
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(viewer)).toBeGreaterThan(17.6)
+  await host
+    .getByRole('button', { name: 'Pause playback', exact: true })
+    .click()
+  await expect
+    .poll(() =>
+      viewer.locator('video').evaluate((v: HTMLVideoElement) => v.paused),
+    )
+    .toBe(true)
+  for (const t of [58, 3, 67, 9, 55, 18]) {
+    await seek(host, t)
+    if (t !== 67 && t !== 9)
+      await Promise.all([decodedAt(host, t), decodedAt(viewer, t)])
+  }
+  for (const page of [host, viewer]) {
+    await expect
+      .poll(() =>
+        page.locator('video').evaluate((v: HTMLVideoElement) =>
+          Array.from(v.textTracks[0]?.activeCues ?? [])
+            .map((c) => (c instanceof VTTCue ? c.text : ''))
+            .join(' '),
+        ),
+      )
+      .toContain('second cue')
+  }
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(viewer)).toBeGreaterThan(18.5)
+  await track.selectOption({ index: 0 })
+  await expect(viewer.locator('.local-tracks')).toContainText('Remuxing')
+  await ready(viewer)
+  await expect.poll(() => position(viewer)).toBeGreaterThan(19)
+  await expect
+    .poll(async () =>
+      Math.abs((await position(viewer)) - (await position(host))),
+    )
+    .toBeLessThan(1)
+})
+
+test('streamed VP8 with Vorbis plays, seeks and releases its URL on leave', async ({
+  participants,
+}) => {
+  const [host] = await participants(1)
+  await withoutNativeMkv(host)
+  await create(host)
+  await host.evaluate(() => {
+    const revoke = URL.revokeObjectURL.bind(URL)
+    URL.revokeObjectURL = (url: string) => {
+      if (url === document.body.dataset.mediaUrl)
+        document.body.dataset.released = 'true'
+      revoke(url)
+    }
+  })
+  await host
+    .getByLabel('Choose or replace local video')
+    .setInputFiles(resolve('e2e/fixtures/vp8-vorbis.mkv'))
+  await ready(host)
+  await expect(host.locator('.local-tracks')).toContainText('Remuxing to WEBM')
+  await expect(host.locator('.local-tracks')).toContainText('VORBIS')
+  await host.locator('video').evaluate((v: HTMLVideoElement) => {
+    document.body.dataset.mediaUrl = v.src
+  })
+  await seek(host, 4)
+  await decodedAt(host, 4)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(host)).toBeGreaterThan(4.5)
+  await host.getByRole('button', { name: 'Leave room' }).click()
+  await expect(host.locator('body')).toHaveAttribute('data-released', 'true')
+})
+
+test('MPEG-2 without a decoder gives an actionable error and allows a retry', async ({
+  participants,
+}) => {
+  const [host] = await participants(1)
+  await withoutNativeMkv(host)
+  await create(host)
+  const pick = host.getByLabel('Choose or replace local video')
+  await pick.setInputFiles(resolve('e2e/fixtures/unsupported.mkv'))
+  await expect(host.locator('.watch-error')).toContainText(/MPEG2.*decoder/i)
+  await pick.setInputFiles(resolve('e2e/fixtures/h264-aac.mkv'))
+  await ready(host)
+  await expect(host.locator('.local-tracks')).toContainText('Remuxing to MP4')
+  await seek(host, 3)
+  await decodedAt(host, 3)
+})
+
+test('a decoder without VP8 container playback encodes video locally while a native peer stays in sync', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await viewer.addInitScript(() => {
+    const native = HTMLMediaElement.prototype.canPlayType
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return type.includes('vp8') ? '' : native.call(this, type)
+    }
+    const mse = MediaSource.isTypeSupported.bind(MediaSource)
+    MediaSource.isTypeSupported = (type) => !type.includes('vp8') && mse(type)
+  })
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  await expect(host.locator('.local-tracks')).toContainText('Direct playback')
+  await expect(viewer.locator('.local-tracks')).toContainText(
+    'Transcoding video',
+  )
+  await seek(host, 25)
+  await decodedAt(viewer, 25)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(viewer)).toBeGreaterThan(25.5)
+  await seek(host, 4)
+  await expect
+    .poll(async () =>
+      Math.abs((await position(viewer)) - (await position(host))),
+    )
+    .toBeLessThan(1)
+})
+
+test('a cancelled worker cannot overwrite a replacement MP4 and local VTT captions', async ({
+  participants,
+}) => {
+  const [host] = await participants(1)
+  await withoutNativeMkv(host)
+  await create(host)
+  const picker = host.getByLabel('Choose or replace local video')
+  await host.route('**/convert.worker.ts*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await route.continue().catch(() => {})
+  })
+  await picker.setInputFiles(resolve('e2e/fixtures/tracks.mkv'))
+  await expect(host.locator('.local-tracks')).toContainText('Remuxing')
+  await host.getByRole('button', { name: 'Cancel processing' }).click()
+  await expect(host.locator('video')).toHaveCount(0)
+  await picker.setInputFiles(resolve('e2e/fixtures/seek-six-minutes.mp4'))
+  await ready(host)
+  await expect(host.locator('.local-tracks')).toContainText('Direct playback')
+  await host.getByText('Subtitles & appearance', { exact: true }).click()
+  await host
+    .getByLabel('Choose local subtitle file', { exact: true })
+    .setInputFiles({
+      name: 'local.en.vtt',
+      mimeType: 'text/vtt',
+      buffer: Buffer.from(
+        'WEBVTT\n\n00:00:09.000 --> 00:00:14.000\nLocal WebVTT cue\n',
+      ),
+    })
+  await seek(host, 11)
+  await decodedAt(host, 11)
+  await expect
+    .poll(() =>
+      host
+        .locator('video')
+        .evaluate((v: HTMLVideoElement) => v.textTracks[0]?.activeCues?.length),
+    )
+    .toBe(1)
+  await expect(host.locator('.watch-error')).toHaveCount(0)
 })

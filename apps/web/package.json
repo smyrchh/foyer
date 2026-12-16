@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@afterhours/contracts": "*",
+    "@mediabunny/ac3": "1.66.7",
     "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",
