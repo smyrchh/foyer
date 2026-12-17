@@ -215,3 +215,73 @@ it('shares peer queue changes, rejects concurrent edits and restores the queue i
   a.emit('playback:sync',{roomId,clientSentAt:Date.now()})
   expect(await snapshot).toMatchObject({playback:{revision:0,mediaId:null},subtitleState:{subtitle:null}})
 })
+
+it('requires the current host, session, revision and selection to clear room media', async () => {
+  const context = await startServer()
+  const host = await client(context, 'host-user')
+  const viewer = await client(context, 'viewer-user')
+  const {
+    value: { playback },
+  } = await ack<{ value: PlaybackSyncResponse }>(host, 'media:select', {
+    roomId,
+    media: metadata,
+  })
+  const input = {
+    roomId,
+    mediaId: playback.mediaId,
+    expectedRevision: playback.revision,
+    serverSessionId: playback.serverSessionId,
+  }
+  expect(await ack(viewer, 'media:remove', input)).toMatchObject({
+    ok: false,
+    error: { code: 'NOT_HOST' },
+  })
+  expect(
+    await ack(host, 'media:remove', { ...input, expectedRevision: 0 }),
+  ).toMatchObject({ ok: false, error: { code: 'STALE_PLAYBACK' } })
+  expect(
+    await ack(host, 'media:remove', { ...input, serverSessionId: roomId }),
+  ).toMatchObject({ ok: false, error: { code: 'STALE_PLAYBACK' } })
+  expect(await ack(host, 'media:remove', { roomId })).toMatchObject({
+    ok: false,
+  })
+  const broadcast = nextEvent(viewer, 'media:state')
+  expect(await ack(host, 'media:remove', input)).toMatchObject({
+    ok: true,
+    value: {
+      playback: {
+        mediaId: null,
+        positionSeconds: 0,
+        isPlaying: false,
+        revision: 2,
+      },
+    },
+  })
+  expect(await broadcast).toMatchObject({
+    media: null,
+    playbackRevision: 2,
+    participants: currentRoom.participants.map(() => ({ status: 'waiting' })),
+  })
+  expect(
+    await ack(host, 'media:select', {
+      roomId,
+      media: metadata,
+      expectedMediaId: input.mediaId,
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'STALE_PLAYBACK' } })
+  expect(
+    await ack(viewer, 'media:ready', {
+      roomId,
+      mediaId: input.mediaId,
+      status: 'ready',
+    }),
+  ).toMatchObject({ ok: false })
+  expect(
+    await ack(host, 'media:select', {
+      roomId,
+      media: metadata,
+      expectedMediaId: null,
+    }),
+  ).toMatchObject({ ok: true })
+  expect(await ack(host, 'media:remove', input)).toMatchObject({ ok: false })
+})

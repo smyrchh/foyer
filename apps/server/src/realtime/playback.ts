@@ -8,6 +8,7 @@ import type {
 } from '@afterhours/contracts'
 import {
   mediaReadySchema,
+  mediaRemoveSchema,
   mediaSelectSchema,
   playbackCommandSchema,
   playbackSyncSchema,
@@ -114,11 +115,16 @@ export function registerPlaybackEvents(
     recovery ? recovery.run(id, userId, fn) : fn()
   io.on('connection', (rawSocket) => {
     const socket = rawSocket as PlaybackSocket
-    socket.on('media:select', async (input, acknowledge) => {
+    socket.on('media:select', (input, ack) => changeMedia(mediaSelectSchema.safeParse(input), ack))
+    socket.on('media:remove', (input, ack) => changeMedia(mediaRemoveSchema.safeParse(input), ack))
+
+    async function changeMedia(
+      parsed: ReturnType<typeof mediaSelectSchema.safeParse | typeof mediaRemoveSchema.safeParse>,
+      acknowledge: Parameters<ClientToServerEvents['media:select']>[1],
+    ) {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
       if (limited(socket.data.userId))
         return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
-      const parsed = mediaSelectSchema.safeParse(input)
       if (!parsed.success)
         return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
       try {
@@ -130,11 +136,16 @@ export function registerPlaybackEvents(
           )
           if (room.hostUserId !== socket.data.userId)
             throw new PlaybackOperationError('NOT_HOST')
-          const { playback } = store.selectMedia(
-            parsed.data.roomId,
-            parsed.data.media,
-            socket.data.userId,
-          )
+          const change = parsed.data
+          if ('media' in change) {
+            if (change.expectedMediaId !== undefined &&
+                store.playback(room.roomId).mediaId !== change.expectedMediaId)
+              throw new PlaybackOperationError('STALE_PLAYBACK')
+            store.selectMedia(room.roomId, change.media, socket.data.userId)
+          } else {
+            store.removeMedia(change)
+          }
+          const playback = store.playback(room.roomId)
           const mediaState = store.snapshot(room)
           resetSubtitleMedia(
             parsed.data.roomId,
@@ -150,7 +161,7 @@ export function registerPlaybackEvents(
       } catch (error) {
         report(socket, ack, error)
       }
-    })
+    }
 
     socket.on('media:ready', async (input, acknowledge) => {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
@@ -176,6 +187,10 @@ export function registerPlaybackEvents(
           )
             throw new PlaybackOperationError('MEDIA_NOT_CURRENT')
           const mediaState = store.snapshot(room)
+          if (parsed.data.status === 'waiting') {
+            resetSubtitleReadiness(room.roomId, socket.data.userId)
+            io.to(room.roomId).emit('subtitle:state', subtitleStateStore.snapshot(room))
+          }
           const readiness = mediaState.participants.find(
             (participant) => participant.userId === socket.data.userId,
           )

@@ -112,6 +112,11 @@ export function streamMedia(
     const now = video.currentTime
     const ahead = (bufferedEnd(buffer.buffered, now) ?? now) - now
     if (ahead >= (document.hidden ? 8 : 24)) return
+    // currentTime changes synchronously. A timeupdate or updateend can run
+    // before the queued seeking event retargets this worker. Its old ranges
+    // cannot diagnose a gap at the new playhead. Let demand() decide first.
+    if (!ahead && video.seeking && (!resetting || Math.abs(now - target) > 0.05))
+      return
     // A gap at the playhead must not disable backpressure indefinitely.
     if (
       buffer.buffered.length &&

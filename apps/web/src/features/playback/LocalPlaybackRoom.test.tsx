@@ -59,6 +59,8 @@ it('keeps newer media when a late sync arrives, supports focus/ambient toggles, 
         playback,
         mediaState: {
           roomId: 'room',
+          serverSessionId: id,
+          playbackRevision: revision,
           participants: [],
           media: filename
             ? {
@@ -108,6 +110,16 @@ it('keeps newer media when a late sync arrives, supports focus/ambient toggles, 
     expect(focusBtn).toHaveAttribute('aria-pressed', 'false')
     expect(onFocusModeChange).toHaveBeenLastCalledWith(false)
 
+    const removed = snapshot(9, 'first')
+    emit('media:state', removed.mediaState)
+    emit('media:state', snapshot(8, 'first', 'Delayed selection').mediaState)
+    emit('playback:sync-response', snapshot(8, 'first', 'Delayed sync'))
+    expect(
+      screen.getByRole('heading', { name: 'Choose a film to begin' }),
+    ).toBeTruthy()
+    emit('playback:state', removed.playback)
+    emit('playback:sync-response', snapshot(10, 'first', 'Next film'))
+    expect(screen.getByRole('heading', { name: 'Next film' })).toBeTruthy()
     emit('playback:sync-response', snapshot(0, 'replacement'))
     emit('playback:sync-response', snapshot(9, 'first', 'Retired film'))
     expect(screen.getByText(/room server restarted/i)).toBeTruthy()

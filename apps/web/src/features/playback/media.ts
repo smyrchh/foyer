@@ -78,11 +78,18 @@ export function mediaMatches(
   host: RoomMediaMetadata,
   durationToleranceSeconds = 0.5,
 ) {
-  return (
-    local.sizeBytes === host.sizeBytes &&
-    local.mimeType === host.mimeType &&
-    local.fingerprint === host.fingerprint &&
-    Math.abs(local.durationSeconds - host.durationSeconds) <=
-      durationToleranceSeconds
-  )
+  return !mismatchReason(local, host, durationToleranceSeconds)
+}
+
+export function mismatchReason(
+  local: LocalMediaMetadata,
+  host: RoomMediaMetadata,
+  tolerance = 0.5,
+) {
+  if (local.sizeBytes !== host.sizeBytes) return 'File sizes differ.'
+  if (local.mimeType !== host.mimeType) return 'Video formats differ.'
+  if (local.fingerprint !== host.fingerprint) return 'The file contents differ.'
+  if (!(Math.abs(local.durationSeconds - host.durationSeconds) <= tolerance))
+    return 'Video durations differ.'
+  return ''
 }

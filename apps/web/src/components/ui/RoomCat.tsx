@@ -57,7 +57,7 @@ function initialPosition(): Point {
 }
 
 const OBSTACLE_SELECTOR =
-  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue, .listen-main header, .sync-summary, .mini-player, summary, .participant-list, .video-stage, .local-readiness, .room-id, .record-info'
+  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue, .listen-main header, .sync-summary, .mini-player, summary, .participant-list, .watch-heading, .decoder-notices, .video-stage, .local-readiness, .room-id, .record-info'
 
 function obstacles() {
   return Array.from(document.querySelectorAll(OBSTACLE_SELECTOR), (el) =>

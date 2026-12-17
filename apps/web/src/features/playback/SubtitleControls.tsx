@@ -84,6 +84,11 @@ export default function SubtitleControls({
   const activeTrackKey = useRef('')
   const previousMediaId = useRef(mediaId)
   const extraction = useRef<AbortController | null>(null)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [reading, setReading] = useState(false)
   useEffect(() => {
     setReading(false)
@@ -136,6 +141,7 @@ export default function SubtitleControls({
             ),
         )
       })
+      if (!mounted.current || previousMediaId.current !== mediaId) return
       if (!result.ok) {
         if (reportKey.current===key) reportKey.current=''
         onError(result.error.message)
@@ -353,6 +359,7 @@ export default function SubtitleControls({
               ),
           )
       })
+      if (!mounted.current || previousMediaId.current !== mediaId) return
       if (!result.ok) {
         onError(result.error.message)
         return
@@ -400,12 +407,13 @@ export default function SubtitleControls({
 
   async function chooseFile(file?: File) {
     if (!file) return
+    onError('')
     setBusy(true)
     setLocalStatus('checking')
     onStatus('checking')
     try {
       const value = await prepareSubtitleFile(file)
-      if(previousMediaId.current!==mediaId) return
+      if(!mounted.current || previousMediaId.current!==mediaId) return
       reportKey.current=''
       preparedRef.current = value
       setPrepared(value)
@@ -422,6 +430,7 @@ export default function SubtitleControls({
       }
       applyRoomState(current)
     } catch (error) {
+      if (!mounted.current || previousMediaId.current !== mediaId) return
       setLocalStatus('unsupported')
       onStatus('unsupported')
       if (roomStateRef.current?.subtitle)
@@ -472,7 +481,7 @@ export default function SubtitleControls({
           <h3>
             Subtitles{' '}
             <span className={`subtitle-status ${localStatus}`}>
-              {localStatus}
+              {trackUrl && !enabled ? 'Off on this device' : !track && localStatus === 'skipped' ? 'Optional' : localStatus}
             </span>
           </h3>
           <p>
@@ -637,9 +646,11 @@ export default function SubtitleControls({
         </label>
       </div>
       <p className="subtitle-privacy" role="status">
-        {track
+        {localStatus === 'mismatch' ? 'Subtitle files differ. Choose the same track or SRT/VTT as the host.'
+          : track && !trackUrl && localStatus === 'waiting' ? 'Choose the matching track on this device or skip subtitles.'
+          : track
           ? `${myStatus ?? 'waiting'} · Each person’s subtitle file stays on their device.`
-          : 'SRT and WebVTT supported. Subtitle files stay on each device.'}
+          : embedded && !embedded.tracks.length ? 'No embedded tracks. Choose a local SRT or WebVTT file.' : 'SRT and WebVTT supported. Subtitle files stay on each device.'}
       </p>
     </section>
   )

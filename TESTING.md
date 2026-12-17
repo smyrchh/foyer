@@ -72,3 +72,13 @@ Use Node 22.23.4, run `npm ci` and `npx playwright install chromium`, then run `
 3. In Subtitles & appearance select embedded track 4 first on the host, then on the viewer. Seek to 3 and 18 seconds. Confirm the first and second cue respectively. Pause, jump between 55 and 5, and play again. Repeat with external captions.srt.
 4. Try sample.webm, seek-six-minutes.mp4, vp8-vorbis.mkv, h264-aac.mkv, and unsupported.mkv. Check native vs processed status, seek from 310 seconds back to 12 on the six-minute files and check actual frame changes. Try a large real-world file with long keyframe intervals. Check several seek and track changes with developer tools open.
 5. Take the viewer offline briefly, seek on the host, reconnect and compare positions. Refresh the viewer and reselect its local files. Leave the room during conversion and inspect worker lifetime, browser memory and object URL cleanup. Inspect outgoing room messages for metadata only. Repeat on real Safari, Firefox and mobile hardware with normal autoplay settings.
+
+## Empty states and video removal
+
+Run `npm test` for permission, stale revision, readiness, mismatch explanation and failed save regressions. With local Supabase running, use `npm run test:e2e:local -- -g "video removal|invalid invitations"` for the focused Chromium cases. Run `npm run test:e2e:local` for the complete database and browser suite. Use only a disposable local stack. The tests restart the local test server.
+
+1. Open two independent profiles in a room. Load the same sample.webm and captions.srt. Play, then remove the viewer’s copy. Check its video disappears and the host keeps playing. Select the file again and verify local captions need reselection.
+2. Open focus mode. Cancel shared removal, verify playback continues, then confirm. Check both decoders, captions and readiness clear. Reconnect and refresh. Verify the room stays empty until the host chooses another video.
+3. Repeat with a solo host in fullscreen and on a narrow screen. Check the picker and exit controls remain reachable. The automated solo case also checks the released URL cannot be fetched.
+4. Start a local track in Music, switch to Watch and remove video. Listen for uninterrupted audio and verify the queue is unchanged. Try a long filename, a wrong copy and a broken file.
+5. Start remuxing tracks.mkv and clear the room from the host. Check that no late decoder or captions appear. The browser regression holds back the viewer worker and separately simulates a busy decoder. For hardware testing, also remove during a real long seek and check the browser’s worker and storage panels.

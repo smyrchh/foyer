@@ -171,3 +171,35 @@ describe('durable playback recovery', () => {
     expect(video.playback(roomId).mediaId).toBeNull()
   })
 })
+
+it('rolls back video, readiness and subtitle identity together when saving removal fails', async () => {
+  const db = database()
+  const video = new PlaybackStateStore()
+  const subtitles = new SubtitleStateStore()
+  const recovery = new PlaybackRecovery(db.db, video, subtitles)
+  const { mediaId } = video.selectMedia(roomId, media, 'host').media
+  subtitles.setMedia(roomId, mediaId)
+  video.setReadiness(roomId, 'host', mediaId, 'ready')
+  await recovery.save(roomId, 'host')
+  const previous = video.checkpoint(roomId)
+  const previousSubtitles = subtitles.checkpoint(roomId)
+  db.fail()
+  await expect(
+    recovery.run(roomId, 'host', async () => {
+      video.removeMedia({
+        roomId,
+        mediaId,
+        expectedRevision: 1,
+        serverSessionId: previous.playback.serverSessionId,
+      })
+      subtitles.setMedia(roomId, null)
+      await recovery.save(roomId, 'host')
+    }),
+  ).rejects.toThrow('could not be saved')
+  expect(video.checkpoint(roomId)).toEqual(previous)
+  expect(subtitles.checkpoint(roomId)).toEqual(previousSubtitles)
+  expect(db.saved()).toMatchObject({
+    version: 1,
+    snapshot: { media: { mediaId } },
+  })
+})

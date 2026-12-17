@@ -92,6 +92,81 @@ function useIdentity() {
   }, [])
   return { identity, error, loading }
 }
+// Never queue a create/join packet on a disconnected socket. A cold server
+// can take longer than the operation timeout to accept the first connection.
+function waitForConnection(socket: RoomSocket, signal: AbortSignal) {
+  if (socket.connected) return Promise.resolve()
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () =>
+        finish('Still unable to connect. Check your connection and try again.'),
+      45000,
+    )
+    const connected = () => finish()
+    const cancel = () => finish('Room request cancelled.')
+    const failed = (error: Error) => {
+      if (!socket.active)
+        finish(
+          error.message === 'UNAUTHENTICATED'
+            ? 'Your session has expired. Refresh to sign in again.'
+            : 'Cannot connect to the room server. Try again.',
+        )
+    }
+    function finish(message?: string) {
+      window.clearTimeout(timer)
+      socket.off('connect', connected)
+      socket.off('connect_error', failed)
+      signal.removeEventListener('abort', cancel)
+      if (message) reject(new Error(message))
+      else resolve()
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    socket.once('connect', connected)
+    socket.on('connect_error', failed)
+    socket.connect()
+  })
+}
+
+function useEntryConnection(socket: RoomSocket | null, id = '') {
+  const request = useRef<AbortController>()
+  const [slow, setSlow] = useState(false)
+  useEffect(() => () => request.current?.abort(), [socket, id])
+  async function connect(target: RoomSocket) {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    const timer = window.setTimeout(() => setSlow(true), 3000)
+    try {
+      await waitForConnection(target, controller.signal)
+    } finally {
+      window.clearTimeout(timer)
+      setSlow(false)
+    }
+  }
+  return { connect, slow }
+}
+
+function entryError(error: { code: string; message: string }) {
+  if (isUnavailable(error.code))
+    return error.message + ' Ask for a new invite or create a room.'
+  if (error.code === 'ROOM_FULL')
+    return error.message + ' Try again when someone leaves.'
+  return error.message
+}
+
+function InvalidInvite() {
+  return (
+    <main className="entry">
+      <div className="invalid-invite">
+        <p role="alert">
+          Invalid invitation link. Ask for a fresh link or enter the room ID.
+        </p>
+        <Link to="/">Back to Afterhours</Link>
+      </div>
+    </main>
+  )
+}
+
 function getAck(
   socket: RoomSocket,
   event: 'room:create' | 'room:join' | 'room:leave' | 'room:sync',
@@ -144,14 +219,13 @@ function LandingPage({
   const [error, setError] = useState('')
   const navigate = useNavigate()
   const validName = username.trim().length > 0 && username.trim().length <= 32
+  const entry = useEntryConnection(socket)
   async function withSocket<T>(action: (socket: RoomSocket) => Promise<T>) {
     if (!identity)
       throw new Error(authError || 'Authentication is still starting.')
     if (!socket)
       throw new Error('Room server is connecting. Try again shortly.')
-    if (!socket.connected) {
-      socket.connect()
-    }
+    await entry.connect(socket)
     return action(socket)
   }
   async function create() {
@@ -191,7 +265,7 @@ function LandingPage({
       )
       if (!result.ok) {
         if (parsed === lastRoom && isUnavailable(result.error.code)) forget()
-        throw new Error(result.error.message)
+        throw new Error(entryError(result.error))
       }
       rememberRoom(result.room.roomId)
       onJoined(result.room)
@@ -286,6 +360,14 @@ function LandingPage({
               </div>
             </section>
           )}
+          {entry.slow && (
+            <p role="status">Waking the room server… This can take a moment.</p>
+          )}
+          {authError && (
+            <button className="text-button" onClick={() => location.reload()}>
+              Retry sign-in
+            </button>
+          )}
           {authLoading && <p role="status">Preparing your identity…</p>}
           {(error || authError) && (
             <p className="error" role="alert">
@@ -310,7 +392,10 @@ function SessionRoutes() {
   const shortRoute = useMatch('/r/:code')
   const shortId = shortRoute && parseInvite(shortRoute.pathname)
   const roomRoute = useMatch('/room/:roomId/*')
-  const roomId = roomRoute?.params.roomId ?? ''
+  const roomId =
+    roomRoute && roomIdSchema.safeParse(roomRoute.params.roomId).success
+      ? roomRoute.params.roomId!.toLowerCase()
+      : ''
   const listening = roomRoute?.params['*'] === 'music'
   const auth = useIdentity()
   const { identity, error: authError, loading: authLoading } = auth
@@ -322,12 +407,22 @@ function SessionRoutes() {
   const [busy, setBusy] = useState(false)
   const [connected, setConnected] = useState(false)
   const [socket, setSocket] = useState<RoomSocket | null>(null)
+  const entry = useEntryConnection(socket, roomId)
   const activeId = useRef(shortId || roomId)
   const [restoring, setRestoring] = useState(
     () =>
       !!activeId.current &&
       localStorage.getItem('afterhours.room.' + activeId.current) === '1',
   )
+  const [slowRestore, setSlowRestore] = useState(false)
+  useEffect(() => {
+    if (!restoring || connected) {
+      setSlowRestore(false)
+      return
+    }
+    const timer = window.setTimeout(() => setSlowRestore(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [restoring, connected])
   const setActiveId = (id: string) => {
     activeId.current = id
   }
@@ -346,13 +441,24 @@ function SessionRoutes() {
   useEffect(() => {
     if (!identity) return
     const s = connectRoomSocket(identity.token)
+    setConnected(false)
     setSocket(s)
     const state = (r: RoomSnapshot) => {
       if (r.status === 'open') {
         setRoom(r)
         setRestoring(false)
         setActiveId(r.roomId)
-      } else setRoom(null)
+      } else {
+        forgetRoom(r.roomId)
+        setActiveId('')
+        setRoom(null)
+        setRestoring(false)
+        setError(
+          r.status === 'expired'
+            ? 'This room expired. Ask for a new invite.'
+            : 'This room has closed. Create a new room to continue.',
+        )
+      }
     }
     const updateActiveRoom = (r: RoomSnapshot) => {
       if (r.roomId === activeId.current) state(r)
@@ -365,6 +471,11 @@ function SessionRoutes() {
     })
     s.on('room:error', (roomError) => {
       if (
+        !roomError.code.startsWith('ROOM_') &&
+        !['MEMBERSHIP_NOT_FOUND', 'RATE_LIMITED'].includes(roomError.code)
+      )
+        return
+      if (
         ['ROOM_EXPIRED', 'MEMBERSHIP_NOT_FOUND'].includes(roomError.code) &&
         activeId.current
       ) {
@@ -374,7 +485,7 @@ function SessionRoutes() {
         setRoom(null)
       }
       setRestoring(false)
-      setError(roomError.message)
+      setError(entryError(roomError))
     })
     s.on('connect', () => {
       setConnected(true)
@@ -390,19 +501,20 @@ function SessionRoutes() {
           if (!reply.ok) {
             setRoom(null)
             if (isUnavailable(reply.error.code)) forgetRoom(id)
-            setError(reply.error.message)
+            setError(entryError(reply.error))
           }
         })
       }
     })
     s.on('disconnect', () => setConnected(false))
-    s.on('connect_error', (e) =>
-      setError(
-        e.message === 'UNAUTHENTICATED'
-          ? 'Your session is invalid. Refresh to create a new session.'
-          : 'Connection lost. Reconnecting…',
-      ),
-    )
+    s.on('connect_error', (e) => {
+      if (!s.active)
+        setError(
+          e.message === 'UNAUTHENTICATED'
+            ? 'Your session is invalid. Refresh to create a new session.'
+            : 'Connection failed. Try joining again.',
+        )
+    })
     if (activeId.current) s.connect()
     return () => {
       s.disconnect()
@@ -413,7 +525,13 @@ function SessionRoutes() {
     if (!socket) return
     setBusy(true)
     setError('')
-    if (!socket.connected) socket.connect()
+    try {
+      await entry.connect(socket)
+    } catch (cause) {
+      setBusy(false)
+      if (cause instanceof Error) setError(cause.message)
+      return
+    }
     const result = await getAck(socket, 'room:join', {
       roomId,
       username: username.trim(),
@@ -422,7 +540,7 @@ function SessionRoutes() {
       setRoom(result.room)
       localStorage.setItem('afterhours.username', username.trim())
       rememberRoom(roomId)
-    } else setError(result.error.message)
+    } else setError(entryError(result.error))
     setBusy(false)
   }
   async function leave() {
@@ -451,10 +569,7 @@ function SessionRoutes() {
             shortId ? (
               <Navigate replace to={'/room/' + shortId} />
             ) : (
-              <main className="entry">
-                <p role="alert">Invalid invitation link.</p>
-                <Link to="/">Back to Afterhours</Link>
-              </main>
+              <InvalidInvite />
             )
           }
         />
@@ -477,122 +592,150 @@ function SessionRoutes() {
         <Route
           path="/room/:roomId/*"
           element={
-            <>
-              <Navigation onToggleSlot={setCatToggleSlot} />
-              <main className="container room-page">
-                <Link to="/" className="back-link">
-                  ← Back to Afterhours
-                </Link>
-                <section
-                  className={`room-card lobby${activeRoom ? ' has-watch-room' : ''}`}
-                >
-                  {!activeRoom && (
-                    <>
-                      <h1>Join the room</h1>
-                      <p className="room-id">
-                        Room <code>{roomId}</code>
-                      </p>
-                    </>
-                  )}
-                  {authLoading ? (
-                    <p role="status">Restoring your identity…</p>
-                  ) : authError ? (
-                    <p className="error" role="alert">
-                      {authError}
-                    </p>
-                  ) : restoring && !activeRoom && !error ? (
-                    <p role="status">Rejoining your room…</p>
-                  ) : activeRoom ? (
-                    <>
-                      <div className="lobby-actions">
-                        <nav className="media-nav" aria-label="Room media">
-                          <Link
-                            aria-current={!listening ? 'page' : undefined}
-                            to={'/room/' + roomId}
-                          >
-                            Watch
-                          </Link>
-                          <Link
-                            aria-current={listening ? 'page' : undefined}
-                            to={'/room/' + roomId + '/music'}
-                          >
-                            Music
-                          </Link>
-                        </nav>
-                        <span role="status">
-                          {connected ? 'Connected' : 'Reconnecting…'}
-                        </span>
-                        <KeycapButton
-                          className="button secondary-button"
-                          onClick={() => setSharing(true)}
+            !roomId || !['', 'music'].includes(roomRoute?.params['*'] ?? '') ? (
+              <InvalidInvite />
+            ) : (
+              <>
+                <Navigation onToggleSlot={setCatToggleSlot} />
+                <main className="container room-page">
+                  <Link to="/" className="back-link">
+                    ← Back to Afterhours
+                  </Link>
+                  <section
+                    className={`room-card lobby${activeRoom ? ' has-watch-room' : ''}`}
+                  >
+                    {!activeRoom && (
+                      <>
+                        <h1>Join the room</h1>
+                        <p className="room-id">
+                          Room <code>{roomId}</code>
+                        </p>
+                      </>
+                    )}
+                    {authLoading ? (
+                      <p role="status">Restoring your identity…</p>
+                    ) : authError ? (
+                      <p className="error" role="alert">
+                        {authError}{' '}
+                        <button
+                          className="text-button"
+                          onClick={() => location.reload()}
                         >
-                          <Share2 size={15} /> Invite
-                        </KeycapButton>
-                        {sharing && (
-                          <Invitation
-                            roomId={roomId}
-                            close={() => setSharing(false)}
-                          />
+                          Retry sign-in
+                        </button>
+                      </p>
+                    ) : restoring && !activeRoom && !error ? (
+                      <p role="status">
+                        {slowRestore
+                          ? 'Still connecting to your room… '
+                          : 'Rejoining your room…'}
+                        {slowRestore && (
+                          <button
+                            className="text-button"
+                            onClick={() => location.reload()}
+                          >
+                            Retry connection
+                          </button>
                         )}
-                      </div>
-                      {socket && identity && (
-                        <>
-                          {listening && <div ref={setMusicOutlet} />}
-                          <div hidden={listening}>
-                            <LocalPlaybackRoom
+                      </p>
+                    ) : activeRoom ? (
+                      <>
+                        <div className="lobby-actions">
+                          <nav className="media-nav" aria-label="Room media">
+                            <Link
+                              aria-current={!listening ? 'page' : undefined}
+                              to={'/room/' + roomId}
+                            >
+                              Watch
+                            </Link>
+                            <Link
+                              aria-current={listening ? 'page' : undefined}
+                              to={'/room/' + roomId + '/music'}
+                            >
+                              Music
+                            </Link>
+                          </nav>
+                          <span role="status">
+                            {connected ? 'Connected' : 'Reconnecting…'}
+                          </span>
+                          <KeycapButton
+                            className="button secondary-button"
+                            onClick={() => setSharing(true)}
+                          >
+                            <Share2 size={15} /> Invite
+                          </KeycapButton>
+                          {sharing && (
+                            <Invitation
                               roomId={roomId}
-                              userId={identity.userId}
-                              key={roomId}
-                              room={activeRoom}
-                              socket={socket}
-                              active={!listening}
-                              roomActions={roomActions}
-                              onFocusModeChange={setFocusMode}
+                              close={() => setSharing(false)}
                             />
-                          </div>
-                        </>
-                      )}
-                      <button
-                        className="button leave-button"
-                        disabled={!connected}
-                        onClick={leave}
+                          )}
+                        </div>
+                        {socket && identity && (
+                          <>
+                            {listening && <div ref={setMusicOutlet} />}
+                            <div hidden={listening}>
+                              <LocalPlaybackRoom
+                                roomId={roomId}
+                                userId={identity.userId}
+                                key={roomId}
+                                room={activeRoom}
+                                socket={socket}
+                                active={!listening}
+                                roomActions={roomActions}
+                                onFocusModeChange={setFocusMode}
+                              />
+                            </div>
+                          </>
+                        )}
+                        <button
+                          className="button leave-button"
+                          disabled={!connected}
+                          onClick={leave}
+                        >
+                          Leave room
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Commands actions={[]} />
+                        {entry.slow && (
+                          <p role="status">Waking the room server…</p>
+                        )}
+                        <label htmlFor="join-name">Your name</label>
+                        <input
+                          id="join-name"
+                          maxLength={32}
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          placeholder="What should friends call you?"
+                        />
+                        <KeycapButton
+                          className="button"
+                          disabled={!username.trim() || busy || !socket}
+                          onClick={join}
+                        >
+                          {busy ? 'Joining…' : 'Join room'}
+                        </KeycapButton>
+                      </>
+                    )}
+                    {error && (
+                      <p
+                        role="alert"
+                        className={
+                          error.includes('copied') ? 'success' : 'error'
+                        }
                       >
-                        Leave room
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <Commands actions={[]} />
-                      <label htmlFor="join-name">Your name</label>
-                      <input
-                        id="join-name"
-                        maxLength={32}
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="What should friends call you?"
-                      />
-                      <KeycapButton
-                        className="button"
-                        disabled={!username.trim() || busy || !socket}
-                        onClick={join}
-                      >
-                        {busy ? 'Joining…' : 'Join room'}
-                      </KeycapButton>
-                    </>
-                  )}
-                  {error && (
-                    <p
-                      role="alert"
-                      className={error.includes('copied') ? 'success' : 'error'}
-                    >
-                      {error}
-                    </p>
-                  )}
-                </section>
-              </main>
-            </>
+                        {error}
+                      </p>
+                    )}
+                  </section>
+                </main>
+              </>
+            )
           }
         />
+        <Route path="*" element={<InvalidInvite />} />
       </Routes>
       {room && socket && identity && (
         <MusicPlayer

@@ -32,11 +32,18 @@ export const localMediaSchema = z.object({
 export const mediaSelectSchema = z.object({
   roomId: roomIdSchema,
   media: localMediaSchema,
+  expectedMediaId: z.string().uuid().nullable().optional(),
+})
+export const mediaRemoveSchema = z.object({
+  roomId: roomIdSchema,
+  mediaId: z.string().uuid(),
+  expectedRevision: z.number().int().nonnegative(),
+  serverSessionId: z.string().uuid(),
 })
 export const mediaReadySchema = z.object({
   roomId: roomIdSchema,
   mediaId: z.string().uuid(),
-  status: z.enum(['checking', 'ready', 'mismatch', 'unsupported']),
+  status: z.enum(['waiting', 'checking', 'ready', 'mismatch', 'unsupported']),
 })
 export const playbackCommandSchema = z.discriminatedUnion('action', [
   z.object({
@@ -98,7 +105,7 @@ export type RoomCreateInput = z.infer<typeof roomCreateSchema>
 export type RoomJoinInput = z.infer<typeof roomJoinSchema>
 export type LocalMediaMetadata = z.infer<typeof localMediaSchema>
 export type MediaParticipantStatus =
-  z.infer<typeof mediaReadySchema>['status'] | 'waiting'
+  z.infer<typeof mediaReadySchema>['status']
 export type PlaybackCommandInput = z.infer<typeof playbackCommandSchema>
 export type SubtitleMetadata = z.infer<typeof subtitleMetadataSchema>
 export type SubtitleStatus =
@@ -187,6 +194,12 @@ export interface ClientToServerEvents {
   ) => void
   'media:select': (
     input: z.infer<typeof mediaSelectSchema>,
+    ack: (
+      result: FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>,
+    ) => void,
+  ) => void
+  'media:remove': (
+    input: z.infer<typeof mediaRemoveSchema>,
     ack: (
       result: FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>,
     ) => void,

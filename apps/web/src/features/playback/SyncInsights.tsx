@@ -58,7 +58,13 @@ export default function SyncInsights({
         </div>
         <div>
           <dt>Local video</dt>
-          <dd>{ready ? decoder : 'File required'}</dd>
+          <dd>
+            {ready
+              ? decoder
+              : playback?.mediaId
+                ? 'File required'
+                : 'No room video'}
+          </dd>
         </div>
         <div>
           <dt>Local position</dt>
@@ -91,7 +97,7 @@ export default function SyncInsights({
         <p>
           {playback?.mediaId
             ? 'Select the same local video again to follow the room.'
-            : 'Waiting for the host to select a video.'}
+            : 'Sync becomes available once a local video matches the room.'}
         </p>
       )}
       <button

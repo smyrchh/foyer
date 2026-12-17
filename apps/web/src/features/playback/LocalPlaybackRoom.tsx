@@ -8,6 +8,7 @@ import {
 } from 'react'
 import {
   Check,
+  Trash2,
   Activity,
   Film,
   Upload,
@@ -37,7 +38,7 @@ import {
   TransportControls,
   VolumeControl,
 } from '../../components/media/Controls'
-import { createFileMetadata, mediaMatches, supportedVideoMime } from './media'
+import { createFileMetadata, mediaMatches, mismatchReason, supportedVideoMime } from './media'
 import {
   decoderCorrection,
   estimateServerOffset,
@@ -46,7 +47,7 @@ import {
 } from './synchronization'
 import { decoderStatus, tracePlayback, type PlayerStatus } from './decoder'
 import SubtitleControls, { type CaptionActions } from './SubtitleControls'
-import Commands, {type Action} from '../../components/ui/Commands'
+import Commands, {Panel, type Action} from '../../components/ui/Commands'
 import SyncInsights from './SyncInsights'
 import { useManualSync } from './useManualSync'
 import AmbientVideoGlow from './AmbientVideoGlow'
@@ -91,7 +92,7 @@ function featureFailure<T>(message: string): FeatureAck<T> {
 
 function selectMedia(
   socket: RoomSocket,
-  input: { roomId: string; media: LocalMediaMetadata },
+  input: { roomId: string; media: LocalMediaMetadata; expectedMediaId: string | null },
 ) {
   return new Promise<
     FeatureAck<{ mediaState: MediaState; playback: PlaybackState }>
@@ -113,7 +114,7 @@ function setMediaReadiness(
   input: {
     roomId: string
     mediaId: string
-    status: Exclude<MediaParticipantStatus, 'waiting'>
+    status: MediaParticipantStatus
   },
 ) {
   return new Promise<FeatureAck<MediaState>>((resolve) => {
@@ -139,6 +140,12 @@ export default function LocalPlaybackRoom({
   onFocusModeChange,
 }: Props) {
   const isHost = room.hostUserId === userId
+  const previousHost = useRef(room.hostUserId)
+  const [hostChanged, setHostChanged] = useState(false)
+  useEffect(() => {
+    if (previousHost.current !== room.hostUserId) setHostChanged(true)
+    previousHost.current = room.hostUserId
+  }, [room.hostUserId])
   const [mediaState, setMediaState] = useState<MediaState | null>(null)
   const [playback, setPlayback] = useState<PlaybackState | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -465,7 +472,7 @@ export default function LocalPlaybackRoom({
       const media = state?.media
       if (!media || !socket.connected || !hydrated.current) return
       const local = localMetadataRef.current
-      let status: Exclude<MediaParticipantStatus, 'waiting'> | null = null
+      let status: MediaParticipantStatus | null = null
       if (local) {
         status = !playerCanPlayRef.current
           ? 'checking'
@@ -474,6 +481,8 @@ export default function LocalPlaybackRoom({
             : 'mismatch'
       } else if (localStatusRef.current === 'unsupported')
         status = 'unsupported'
+      else if (!fileRef.current && state.participants.some(p => p.userId === userId && p.status !== 'waiting'))
+        status = 'waiting'
       if (!status) return
 
       const reportKey = `${media.mediaId}:${status}`
@@ -494,139 +503,8 @@ export default function LocalPlaybackRoom({
         } else if (status === 'ready') applyCurrentPlayback()
       })
     },
-    [applyCurrentPlayback, roomId, socket],
+    [applyCurrentPlayback, roomId, socket, userId],
   )
-
-  useEffect(() => {
-    const onMediaState = (next: MediaState) => {
-      if (next.roomId !== roomId || retiredSessions.current.has(next.serverSessionId)) return
-      const canonical = playbackRef.current
-      if (canonical && next.serverSessionId === canonical.serverSessionId &&
-        next.playbackRevision !== undefined && (next.playbackRevision < canonical.revision ||
-        (next.playbackRevision === canonical.revision && next.media?.mediaId !== canonical.mediaId))) return
-      const oldMediaId = mediaStateRef.current?.media?.mediaId
-      if (oldMediaId && next.media?.mediaId !== oldMediaId) {
-        pending.current = null
-        editingTimeline.current = false
-        invalidatePlay()
-        videoRef.current?.pause()
-        localStatusRef.current = localMetadataRef.current
-          ? 'checking'
-          : 'waiting'
-        setLocalStatus(localStatusRef.current)
-        lastReportedRef.current = ''
-      }
-      mediaStateRef.current = next
-      setMediaState(next)
-    }
-    const onPlaybackState = (next: PlaybackState) => applyRemotePlayback(next)
-    const onSyncResponse = (response: PlaybackSyncResponse) => {
-      if (response.roomId !== roomId) return
-      if (
-        retiredSessions.current.has(response.playback.serverSessionId) ||
-        snapshotDisposition(playbackRef.current, response.playback) === 'ignore'
-      )
-        return
-      if (response.clientSentAt < lastSyncSent.current ||
-          response.playback.mediaId !== (response.mediaState.media?.mediaId ?? null)) return
-      lastSyncSent.current = response.clientSentAt
-      hydrated.current = true
-      const receivedAt = Date.now()
-      setLastSync(receivedAt)
-      acceptManual(response.clientSentAt)
-      clockOffsetRef.current = estimateServerOffset(
-        response.clientSentAt,
-        response.serverTime,
-        receivedAt,
-        response.serverReceivedAt,
-      )
-      onMediaState(response.mediaState)
-      applyRemotePlayback(response.playback, true)
-      reconcileLocalFile(response.mediaState)
-    }
-    const onReadiness = (readiness: {
-      roomId: string
-      userId: string
-      status: MediaParticipantStatus
-    }) => {
-      if (readiness.roomId !== roomId) return
-      const current = mediaStateRef.current
-      if (!current) return
-      const participants = current.participants.filter(
-        (item) => item.userId !== readiness.userId,
-      )
-      const next = {
-        ...current,
-        participants: [
-          ...participants,
-          { userId: readiness.userId, status: readiness.status },
-        ],
-      }
-      mediaStateRef.current = next
-      setMediaState(next)
-    }
-    const onRoomError = (roomError: { message: string }) =>
-      setError(roomError.message)
-    const onRoomJoined = (snapshot: RoomSnapshot) => {
-      if (snapshot.roomId === roomId) sendSnapshot()
-    }
-    const onDisconnect = () => {
-      hydrated.current = false
-      setLastSync(null)
-      lastSyncSent.current = -Infinity
-      invalidatePlay()
-      editingTimeline.current = false
-      pending.current = null
-      lastApplied.current = null
-      videoRef.current?.pause()
-      lastReportedRef.current = ''
-      if (localMetadataRef.current) {
-        localStatusRef.current = 'checking'
-        setLocalStatus('checking')
-      }
-    }
-    socket.on('media:state', onMediaState)
-    socket.on('media:participant-ready', onReadiness)
-    socket.on('playback:state', onPlaybackState)
-    socket.on('playback:sync-response', onSyncResponse)
-    socket.on('room:error', onRoomError)
-    socket.on('room:joined', onRoomJoined)
-    socket.on('disconnect', onDisconnect)
-
-    const sync = () => socket.connected && sendSnapshot()
-    sync()
-    const interval = window.setInterval(sync, 5000)
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') sync()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      pending.current = null
-      playRequest.current = null
-      window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisibility)
-      socket.off('media:state', onMediaState)
-      socket.off('media:participant-ready', onReadiness)
-      socket.off('playback:state', onPlaybackState)
-      socket.off('playback:sync-response', onSyncResponse)
-      socket.off('room:error', onRoomError)
-      socket.off('room:joined', onRoomJoined)
-      socket.off('disconnect', onDisconnect)
-    }
-  }, [
-    sendSnapshot,
-    acceptManual,
-    applyRemotePlayback,
-    invalidatePlay,
-    reconcileLocalFile,
-    roomId,
-    socket,
-  ])
-
-  useEffect(() => {
-    if (isHost || !mediaState?.media) return
-    reconcileLocalFile(mediaState)
-  }, [isHost, localMetadata, localStatus, mediaState, reconcileLocalFile])
 
   const processing = useRef<AbortController | null>(null)
   const failedUrl = useRef<string | null>(null)
@@ -647,12 +525,288 @@ export default function LocalPlaybackRoom({
 
   const [nativeMkv, setNativeMkv] = useState(false)
   const localRetryUrl = useRef<string | null>(null)
+  const [localGeneration, setLocalGeneration] = useState(0)
+  const [removing, setRemoving] = useState(false)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const removal = useRef<string | null>(null)
+  const afterCommand = useRef<(() => void) | null>(null)
+  const finishSync = manual.finish
+
+  const releaseLocalVideo = useCallback(() => {
+    // Fence async inspection, decoder events and command acknowledgements first.
+    objectUrlRef.current = null
+    fileRef.current = null
+    localMetadataRef.current = null
+    playerCanPlayRef.current = false
+    failedUrl.current = localRetryUrl.current = null
+    preparedSelectionRef.current = preparingSelectionRef.current = null
+    editingTimeline.current = deferred.current = false
+    lastApplied.current = pending.current = null
+    seekStarted.current = null
+    seekCostSeconds.current = 0
+    lastReportedRef.current = ''
+    localStatusRef.current = 'waiting'
+    invalidatePlay()
+    finishSync('')
+    if (codecTimeoutRef.current !== null)
+      window.clearTimeout(codecTimeoutRef.current)
+    window.clearTimeout(hideTimer.current)
+    processing.current?.abort()
+    processing.current = null
+    setDragging(false)
+    const video = videoRef.current
+    video?.pause()
+    sourceRef.current?.dispose()
+    sourceRef.current = null
+    if (video) {
+      if (document.pictureInPictureElement === video)
+        void document.exitPictureInPicture().catch(() => {})
+      for (const track of Array.from(video.textTracks)) track.mode = 'disabled'
+      video.removeAttribute('src')
+      video.load()
+    }
+    setAwake(true)
+    setInsights(false)
+    setProcessingMessage('')
+    setSource(null)
+    setNativeMkv(false)
+    setFile(null)
+    setObjectUrl(null)
+    setLocalMetadata(null)
+    setCurrentTime(0)
+    setBufferedTo(0)
+    setSubtitleTrack(null)
+    setSubtitleStatus('skipped')
+    setLocalGeneration((n) => n + 1)
+    setPlayerStatus('idle')
+    setLocalStatus('waiting')
+    setError('')
+  }, [invalidatePlay, finishSync])
+
+  const cancelRemoval = useCallback(() => {
+    afterCommand.current = null
+    removal.current = null
+    setConfirmId(null)
+    setRemoving(false)
+  }, [])
+
+  function removeShared(id: string) {
+    if (removal.current || !isHost || !socket.connected) return
+    removal.current = id
+    setRemoving(true)
+    setConfirmId(null)
+    setError('')
+    const send = () => {
+      const state = playbackRef.current
+      if (
+        state?.mediaId !== id ||
+        !state.serverSessionId ||
+        !hydrated.current ||
+        mediaStateRef.current?.media?.mediaId !== id ||
+        !socket.connected
+      ) {
+        cancelRemoval()
+        setError('Playback changed. Check the room and try again.')
+        return
+      }
+      socket.timeout(8000).emit(
+        'media:remove',
+        {
+          roomId,
+          mediaId: id,
+          expectedRevision: state.revision,
+          serverSessionId: state.serverSessionId,
+        },
+        (timeout, result) => {
+          // The versioned broadcast normally arrives before the acknowledgement.
+          if (removal.current !== id) return
+          cancelRemoval()
+          if (timeout)
+            setError('Removal unconfirmed. Check the room and try again.')
+          else if (!result.ok) setError(result.error.message)
+          if (socket.connected) sendSnapshot()
+        },
+      )
+    }
+    if (pending.current) afterCommand.current = send
+    else send()
+  }
+
+  function removeLocal() {
+    releaseLocalVideo()
+    const id = mediaStateRef.current?.media?.mediaId
+    if (!id || !socket.connected) return
+    const key = id + ':waiting'
+    lastReportedRef.current = key
+    void setMediaReadiness(socket, {
+      roomId,
+      mediaId: id,
+      status: 'waiting',
+    }).then((result) => {
+      if (!result.ok && lastReportedRef.current === key) {
+        lastReportedRef.current = ''
+        setError('Local video removed. Retrying the room status update…')
+        if (socket.connected) sendSnapshot()
+      }
+    })
+  }
+
+  useEffect(() => {
+    const onMediaState = (next: MediaState) => {
+      if (
+        next.roomId !== roomId ||
+        retiredSessions.current.has(next.serverSessionId)
+      )
+        return
+      const canonical = playbackRef.current
+      if (
+        canonical &&
+        next.serverSessionId === canonical.serverSessionId &&
+        next.playbackRevision !== undefined &&
+        (next.playbackRevision < canonical.revision ||
+          (next.playbackRevision === canonical.revision &&
+            (next.media?.mediaId ?? null) !== canonical.mediaId))
+      )
+        return
+      const previous = mediaStateRef.current
+      if (
+        previous &&
+        previous.serverSessionId === next.serverSessionId &&
+        next.playbackRevision !== undefined &&
+        previous.playbackRevision !== undefined &&
+        (next.playbackRevision < previous.playbackRevision ||
+          (next.playbackRevision === previous.playbackRevision &&
+            next.media?.mediaId !== previous.media?.mediaId))
+      )
+        return
+      const oldMediaId = previous?.media?.mediaId
+      if (oldMediaId && next.media?.mediaId !== oldMediaId) {
+        cancelRemoval()
+        setSubtitleState(null)
+        if (!next.media) {
+          releaseLocalVideo()
+        } else {
+          pending.current = null
+          editingTimeline.current = false
+          invalidatePlay()
+          videoRef.current?.pause()
+          localStatusRef.current = localMetadataRef.current
+            ? 'checking'
+            : 'waiting'
+          setLocalStatus(localStatusRef.current)
+          lastReportedRef.current = ''
+        }
+      }
+      mediaStateRef.current = next
+      setMediaState(next)
+      return true
+    }
+    const onPlaybackState = (next: PlaybackState) => applyRemotePlayback(next)
+    const onSyncResponse = (response: PlaybackSyncResponse) => {
+      if (response.roomId !== roomId) return
+      if (
+        retiredSessions.current.has(response.playback.serverSessionId) ||
+        snapshotDisposition(playbackRef.current, response.playback) === 'ignore'
+      )
+        return
+      if (
+        response.clientSentAt < lastSyncSent.current ||
+        response.playback.mediaId !==
+          (response.mediaState.media?.mediaId ?? null)
+      )
+        return
+      if (!onMediaState(response.mediaState)) return
+      lastSyncSent.current = response.clientSentAt
+      hydrated.current = true
+      const receivedAt = Date.now()
+      setLastSync(receivedAt)
+      acceptManual(response.clientSentAt)
+      clockOffsetRef.current = estimateServerOffset(
+        response.clientSentAt,
+        response.serverTime,
+        receivedAt,
+        response.serverReceivedAt,
+      )
+      applyRemotePlayback(response.playback, true)
+      reconcileLocalFile(response.mediaState)
+    }
+    const onRoomError = (roomError: { code: string; message: string }) => {
+      if (
+        roomError.code === 'INVALID_SYNC' ||
+        roomError.code === 'PLAYBACK_FAILED'
+      )
+        setError(roomError.message)
+    }
+    const onRoomJoined = (snapshot: RoomSnapshot) => {
+      if (snapshot.roomId === roomId) sendSnapshot()
+    }
+    const onDisconnect = () => {
+      cancelRemoval()
+      hydrated.current = false
+      setLastSync(null)
+      lastSyncSent.current = -Infinity
+      invalidatePlay()
+      editingTimeline.current = false
+      pending.current = null
+      lastApplied.current = null
+      videoRef.current?.pause()
+      lastReportedRef.current = ''
+      if (localMetadataRef.current) {
+        localStatusRef.current = 'checking'
+        setLocalStatus('checking')
+      }
+    }
+    socket.on('media:state', onMediaState)
+    socket.on('playback:state', onPlaybackState)
+    socket.on('playback:sync-response', onSyncResponse)
+    socket.on('room:error', onRoomError)
+    socket.on('room:joined', onRoomJoined)
+    socket.on('disconnect', onDisconnect)
+
+    const sync = () => socket.connected && sendSnapshot()
+    sync()
+    const interval = window.setInterval(sync, 5000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') sync()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      pending.current = null
+      afterCommand.current = null
+      removal.current = null
+      playRequest.current = null
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+      socket.off('media:state', onMediaState)
+      socket.off('playback:state', onPlaybackState)
+      socket.off('playback:sync-response', onSyncResponse)
+      socket.off('room:error', onRoomError)
+      socket.off('room:joined', onRoomJoined)
+      socket.off('disconnect', onDisconnect)
+    }
+  }, [
+    sendSnapshot,
+    releaseLocalVideo,
+    cancelRemoval,
+    acceptManual,
+    applyRemotePlayback,
+    invalidatePlay,
+    reconcileLocalFile,
+    roomId,
+    socket,
+  ])
+
+  useEffect(() => {
+    if (isHost || !mediaState?.media) return
+    reconcileLocalFile(mediaState)
+  }, [isHost, localMetadata, localStatus, mediaState, reconcileLocalFile])
+
   async function chooseFile(
     selected: File | undefined,
     forceRemux = false,
     audioId?: number,
   ) {
-    if (!selected) return
+    if (!selected || removal.current) return
     processing.current?.abort()
     const controller = new AbortController()
     processing.current = controller
@@ -662,6 +816,10 @@ export default function LocalPlaybackRoom({
     // its ref is expected to be null on the first file selection. Let the
     // mounted element's metadata/canplay/error events determine codec support.
     if (!mime) {
+      if (playerCanPlayRef.current && localStatusRef.current === 'ready') {
+        setError('This file cannot replace the current video. Choose MP4, WebM or MKV.')
+        return
+      }
       if (codecTimeoutRef.current !== null)
         window.clearTimeout(codecTimeoutRef.current)
       sourceRef.current?.dispose()
@@ -737,7 +895,8 @@ export default function LocalPlaybackRoom({
           position: retry ? (videoRef.current?.currentTime ?? 0) : 0,
         },
       )
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || removal.current) {
+        if (!controller.signal.aborted) setProcessingMessage('')
         prepared.dispose()
         URL.revokeObjectURL(prepared.url)
         return
@@ -806,7 +965,7 @@ export default function LocalPlaybackRoom({
     url: string,
   ) {
     if (
-      !socket.connected || !hydrated.current || !playerCanPlayRef.current ||
+      removal.current || !socket.connected || !hydrated.current || !playerCanPlayRef.current ||
       fileRef.current !== selected ||
       objectUrlRef.current !== url ||
       preparedSelectionRef.current === url ||
@@ -823,7 +982,7 @@ export default function LocalPlaybackRoom({
       ) {
         setLocalStatus('checking')
         localStatusRef.current = 'checking'
-        const result = await selectMedia(socket, { roomId, media: metadata })
+        const result = await selectMedia(socket, { roomId, media: metadata, expectedMediaId: currentMedia?.mediaId ?? null })
         if (fileRef.current !== selected || objectUrlRef.current !== url || failedUrl.current === url) return
         if (!result.ok) {
           setError(result.error.message)
@@ -935,7 +1094,7 @@ export default function LocalPlaybackRoom({
   async function sendPlaybackCommand(action: Command['action'], positionSeconds: number) {
     const mediaId = mediaStateRef.current?.media?.mediaId
     const canonical = playbackRef.current
-    if (!isHost || !mediaId || !canonical || !socket.connected || !hydrated.current ||
+    if (removal.current || !isHost || !mediaId || !canonical || !socket.connected || !hydrated.current ||
         localStatusRef.current !== 'ready' || canonical.mediaId !== mediaId) return
     const command = { action, positionSeconds }
     const active = pending.current
@@ -968,6 +1127,9 @@ export default function LocalPlaybackRoom({
       batch.current=next
     }
     pending.current=null
+    const queuedRemoval = afterCommand.current
+    afterCommand.current = null
+    queuedRemoval?.()
     applyCurrentPlayback()
   }
 
@@ -978,7 +1140,7 @@ export default function LocalPlaybackRoom({
 
   function togglePlayback() {
     const video = videoRef.current
-    if (!video || localStatusRef.current !== 'ready') return
+    if (removal.current || !video || localStatusRef.current !== 'ready') return
     const active=pending.current
     let playing=playbackRef.current?.isPlaying ?? false
     if(active) for (const command of [active.current,...active.queue]) {
@@ -1026,27 +1188,30 @@ export default function LocalPlaybackRoom({
   const currentMedia = mediaState?.media ?? null
   const localIsReady =
     localStatus === 'ready' && !!currentMedia && localMetadata !== null
-  const readyToControl = isHost && localIsReady && socket.connected
+  const readyToControl = isHost && localIsReady && socket.connected && !removing
   const duration =
     localMetadata?.durationSeconds ?? currentMedia?.durationSeconds ?? 0
 
-  const statusText = !socket.connected
-    ? 'Reconnecting…'
-    : localIsReady
-      ? autoplayBlocked
-        ? 'Tap to enable playback'
-        : playerStatus === 'waiting' || playerStatus === 'seeking'
-          ? 'Buffering locally'
-          : playFailure
-            ? 'Playback failed'
-            : playerStatus === 'ended'
-              ? 'Playback ended'
-              : playback?.isPlaying && playerStatus === 'playing'
-                ? 'Following room playback'
-                : playback?.isPlaying
-                  ? 'Starting playback…'
-                  : 'Room paused'
-      : mediaStatusText(localStatus)
+  const emptyStatus = !mediaState ? 'Syncing room…' : isHost ? 'No video selected' : 'Waiting for the host'
+  const removeLabel = isHost ? 'Remove video from room' : 'Remove local video'
+  const showRemove = isHost ? !!currentMedia : !!(file || processingMessage)
+  function playbackSummary() {
+    if (!socket.connected) return 'Reconnecting…'
+    if (removing) return 'Removing video…'
+    if (processingMessage) return processingMessage
+    if (!currentMedia && localStatus === 'waiting') return emptyStatus
+    if (localStatus === 'checking' && !localMetadata) return 'Checking local file…'
+    if (!localIsReady) return mediaStatusText(localStatus)
+    if (autoplayBlocked) return 'Tap to enable playback'
+    if (playFailure) return 'Playback failed'
+    if (playerStatus === 'seeking')
+      return (videoRef.current?.readyState ?? 0) < 2 ? 'Buffering locally' : 'Seeking locally…'
+    if (playerStatus === 'waiting') return 'Buffering locally'
+    if (playerStatus === 'ended') return 'Playback ended'
+    if (!playback?.isPlaying) return 'Room paused'
+    return playerStatus === 'playing' ? 'Following room playback' : 'Starting playback…'
+  }
+  const statusText = playbackSummary()
   useEffect(() => {
     if (!manual.awaitingDecoder) return
     const video = videoRef.current
@@ -1186,13 +1351,13 @@ export default function LocalPlaybackRoom({
       <div className="watch-heading">
         <div>
           <p className="eyebrow">THE WATCH ROOM</p>
-          <h2>
+          <h2 title={currentMedia?.filename}>
             {currentMedia ? currentMedia.filename : 'Choose a film to begin'}
           </h2>
           <p className="watch-subtitle">
             {currentMedia
               ? `${currentMedia.mimeType === 'video/x-matroska' ? 'MKV' : currentMedia.mimeType.replace('video/', '').toUpperCase()} · ${formatTime(currentMedia.durationSeconds)}`
-              : 'Each person chooses their own local copy. Video files stay on your devices.'}
+              : 'Video stays on each device.'}
           </p>
         </div>
       </div>
@@ -1216,7 +1381,7 @@ export default function LocalPlaybackRoom({
             tabIndex={0}
             role="group"
             aria-label="Video player. Press question mark for keyboard shortcuts."
-            className={`film-shell ${cinema ? 'cinema' : ''} ${!awake && playerStatus === 'playing' ? 'controls-asleep' : ''}`}
+            className={`film-shell ${!objectUrl ? 'is-idle' : ''} ${cinema ? 'cinema' : ''} ${!awake && playerStatus === 'playing' ? 'controls-asleep' : ''}`}
             onPointerMove={wake}
             onPointerDown={wake}
             onFocus={wake}
@@ -1242,7 +1407,8 @@ export default function LocalPlaybackRoom({
                   playsInline
                   preload="auto"
                   onLoadedMetadata={(event) => void onMetadataLoaded(event)}
-                  onLoadStart={() => {
+                  onLoadStart={(event) => {
+                    if (event.currentTarget.src !== objectUrlRef.current) return
                     seekCostSeconds.current = 0
                     seekStarted.current = null
                     setPlayerStatus('loading')
@@ -1260,7 +1426,7 @@ export default function LocalPlaybackRoom({
                   onPause={onDecoderEvent}
                   onEmptied={onDecoderEvent}
                   onTimeUpdate={onDecoderEvent}
-                  onProgress={event => {
+                  onProgress={(event) => {
                     const ranges = event.currentTarget.buffered
                     if (source?.attach && ranges.length)
                       setBufferedTo(Math.floor(ranges.end(ranges.length - 1)))
@@ -1291,8 +1457,9 @@ export default function LocalPlaybackRoom({
                     setLocalStatus('unsupported')
                     localStatusRef.current = 'unsupported'
                     setError(
-                      source?.attach ? 'The browser rejected the prepared stream. Retry or choose another audio track.' :
-                      'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
+                      source?.attach
+                        ? 'The browser rejected the prepared stream. Retry or choose another audio track.'
+                        : 'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
                     )
                     const media = mediaStateRef.current?.media
                     if (media)
@@ -1326,16 +1493,21 @@ export default function LocalPlaybackRoom({
                   </span>
                   <strong>
                     {currentMedia
-                      ? 'Your copy is waiting'
-                      : 'The room is ready when you are'}
+                      ? 'Choose your local copy'
+                      : isHost
+                        ? 'Drop a video here'
+                        : 'Waiting for the host'}
                   </strong>
                   <span>
                     {currentMedia
-                      ? 'Select the matching local video again. Files stay on your device.'
-                      : 'Choose a local MP4, WebM or compatible MKV.'}
+                      ? currentMedia.filename
+                      : isHost
+                        ? 'MP4, WebM or compatible MKV'
+                        : 'You can check your local copy while you wait.'}
                   </span>
                   <button
                     className="button"
+                    disabled={removing || !!processingMessage}
                     onClick={() => inputRef.current?.click()}
                   >
                     <Upload size={15} />
@@ -1373,41 +1545,66 @@ export default function LocalPlaybackRoom({
             </div>
 
             <div className="player-controls">
-              <div className="player-buttons">
-                {isHost ? (
-                  <TransportControls
-                    playing={!!playback?.isPlaying}
+              {objectUrl && (
+                <>
+                  <div className="player-buttons">
+                    {isHost ? (
+                      <TransportControls
+                        playing={!!playback?.isPlaying}
+                        disabled={!readyToControl}
+                        onToggle={togglePlayback}
+                      />
+                    ) : (
+                      <span className="viewer-control-note">
+                        Playback is controlled by the host
+                      </span>
+                    )}
+                  </div>
+                  <MediaTimeline
+                    position={currentTime}
+                    duration={duration}
                     disabled={!readyToControl}
-                    onToggle={togglePlayback}
+                    onSeekStart={() => {
+                      editingTimeline.current = true
+                    }}
+                    onSeekCancel={() => {
+                      editingTimeline.current = false
+                      applyCurrentPlayback()
+                    }}
+                    onSeek={(n) => {
+                      editingTimeline.current = false
+                      void sendPlaybackCommand('seek', n)
+                    }}
                   />
-                ) : (
-                  <span className="viewer-control-note">
-                    Playback is controlled by the host
-                  </span>
-                )}
-              </div>
-              <MediaTimeline
-                position={currentTime}
-                duration={duration}
-                disabled={!readyToControl}
-                onSeekStart={() => {
-                  editingTimeline.current = true
-                }}
-                onSeekCancel={() => {
-                  editingTimeline.current = false
-                  applyCurrentPlayback()
-                }}
-                onSeek={(n) => {
-                  editingTimeline.current = false
-                  void sendPlaybackCommand('seek', n)
-                }}
-              />
-              <VolumeControl
-                key={objectUrl}
-                element={videoRef}
-                disabled={!objectUrl}
-              />
+                  <VolumeControl
+                    key={objectUrl}
+                    element={videoRef}
+                    disabled={!objectUrl}
+                  />
+                </>
+              )}
               <div className="screen-controls">
+                {showRemove && (
+                  <button
+                    type="button"
+                    title={removeLabel}
+                    aria-label={removeLabel}
+                    disabled={
+                      removing ||
+                      (isHost &&
+                        (!socket.connected || !playback?.serverSessionId))
+                    }
+                    onClick={() => {
+                      if (!isHost) return removeLocal()
+                      if (!currentMedia) return
+                      if (room.participants.length > 1)
+                        setConfirmId(currentMedia.mediaId)
+                      else removeShared(currentMedia.mediaId)
+                    }}
+                  >
+                    <Trash2 />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Ambient light"
@@ -1435,7 +1632,7 @@ export default function LocalPlaybackRoom({
                   <Activity />
                 </button>
                 {active && <Commands actions={actions} />}
-                {document.pictureInPictureEnabled && (
+                {objectUrl && document.pictureInPictureEnabled && (
                   <button
                     type="button"
                     title="Picture-in-picture"
@@ -1458,6 +1655,31 @@ export default function LocalPlaybackRoom({
                 )}
               </div>
             </div>
+            {confirmId && isHost && confirmId === currentMedia?.mediaId && (
+              <Panel
+                title="Remove video from room?"
+                close={() => setConfirmId(null)}
+              >
+                <p>
+                  Playback and subtitles will stop for everyone. Your files stay
+                  on your devices.
+                </p>
+                <div className="removal-actions">
+                  <button
+                    className="button secondary-button"
+                    onClick={() => setConfirmId(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() => removeShared(confirmId)}
+                  >
+                    Remove for everyone
+                  </button>
+                </div>
+              </Panel>
+            )}
             {insights && (
               <SyncInsights
                 close={() => setInsights(false)}
@@ -1475,37 +1697,57 @@ export default function LocalPlaybackRoom({
               />
             )}
             <div className="decoder-notices">
+              {removing && <div role="status">Removing video…</div>}
+              {objectUrl &&
+                !processingMessage &&
+                localStatus === 'checking' &&
+                playerCanPlayRef.current && (
+                  <div role="status">
+                    {localMetadata
+                      ? currentMedia || isHost
+                        ? 'Matching room video…'
+                        : 'Waiting for the host'
+                      : 'Calculating file fingerprint…'}
+                  </div>
+                )}
+              {localStatus === 'mismatch' && localMetadata && currentMedia && (
+                <div role="alert">
+                  {mismatchReason(localMetadata, currentMedia)} Choose the same
+                  copy as the host.
+                  <button onClick={() => inputRef.current?.click()}>
+                    Choose another file
+                  </button>
+                </div>
+              )}
               {processingMessage && (
                 <div role="status">
                   {processingMessage}
                   <button
                     onClick={() => {
                       processing.current?.abort()
-                      if (sourceRef.current?.attach && !playerCanPlayRef.current) {
-                        sourceRef.current.dispose()
-                        sourceRef.current = null
-                        setSource(null)
-                        setFile(null)
-                        fileRef.current = null
-                        setObjectUrl(null)
-                        objectUrlRef.current = null
-                        localMetadataRef.current = null
-                        setLocalMetadata(null)
-                        localStatusRef.current = 'waiting'
-                        setLocalStatus('waiting')
-                        if (codecTimeoutRef.current !== null) window.clearTimeout(codecTimeoutRef.current)
-                      }
+                      if (!playerCanPlayRef.current) removeLocal()
                       setProcessingMessage('')
-                      setError('Local processing cancelled. Choose a file to try again.')
+                      setError(
+                        'Local processing cancelled. Choose a file to try again.',
+                      )
                     }}
                   >
                     Cancel processing
                   </button>
                 </div>
               )}
-              {source && file && playerStatus === 'error' && !processingMessage && !nativeMkv && (
-                <button className="button" onClick={() => chooseFile(file, true, source.audioId)}>Retry local playback</button>
-              )}
+              {source &&
+                file &&
+                playerStatus === 'error' &&
+                !processingMessage &&
+                !nativeMkv && (
+                  <button
+                    className="button"
+                    onClick={() => chooseFile(file, true, source.audioId)}
+                  >
+                    Retry local playback
+                  </button>
+                )}
               {nativeMkv &&
                 file &&
                 objectUrl &&
@@ -1530,7 +1772,8 @@ export default function LocalPlaybackRoom({
                       invalidatePlay()
                       deferred.current = true
                       lastApplied.current = null
-                      if (source?.attach && file) void chooseFile(file, true, source.audioId)
+                      if (source?.attach && file)
+                        void chooseFile(file, true, source.audioId)
                       else {
                         playerCanPlayRef.current = false
                         video.load()
@@ -1579,28 +1822,48 @@ export default function LocalPlaybackRoom({
           <SyncIndicator>{statusText}</SyncIndicator>
         </button>
 
-        <button
-          className="button replace-button"
-          onClick={() => inputRef.current?.click()}
-        >
-          {isHost
-            ? currentMedia
-              ? 'Replace video'
-              : 'Choose video'
-            : 'Choose my file'}
-        </button>
+        {objectUrl && (
+          <button
+            disabled={removing}
+            className="button replace-button"
+            onClick={() => inputRef.current?.click()}
+          >
+            {isHost
+              ? currentMedia
+                ? 'Replace video'
+                : 'Choose video'
+              : 'Choose my file'}
+          </button>
+        )}
       </div>
 
-      {source && file && <Tracks source={source} bufferedTo={bufferedTo ? formatTime(bufferedTo) : undefined} busy={!!processingMessage} onSelect={id => void chooseFile(file, true, id)} />}
-      <details className="caption-settings">
+      {source && file && (
+        <Tracks
+          source={source}
+          bufferedTo={bufferedTo ? formatTime(bufferedTo) : undefined}
+          busy={!!processingMessage}
+          onSelect={(id) => void chooseFile(file, true, id)}
+        />
+      )}
+      <details
+        className="caption-settings"
+        hidden={!currentMedia || !localIsReady}
+      >
         <summary>
           <span>Subtitles &amp; appearance</span>
-          {subtitleState?.subtitle && !subtitleTrack && (
-            <small> · Select your local subtitle file</small>
-          )}
+          {subtitleState?.subtitle &&
+            !subtitleTrack &&
+            subtitleStatus !== 'skipped' && (
+              <small> · Select your local subtitle file</small>
+            )}
         </summary>
         <SubtitleControls
-          embedded={localIsReady && file && source ? {file, tracks:source.info.captions} : undefined}
+          key={localGeneration}
+          embedded={
+            localIsReady && file && source
+              ? { file, tracks: source.info.captions }
+              : undefined
+          }
           controls={captions}
           roomId={roomId}
           userId={userId}
@@ -1622,6 +1885,21 @@ export default function LocalPlaybackRoom({
               {room.participants.length}/{room.maxParticipants}
             </small>
           </h3>
+          {hostChanged && (
+            <p className="presence-hint" role="status">
+              {isHost
+                ? 'You now control playback.'
+                : 'Playback is now controlled by ' +
+                  (room.participants.find((p) => p.isHost)?.username ??
+                    'the new host') +
+                  '.'}
+            </p>
+          )}
+          {room.participants.length === 1 && (
+            <p className="presence-hint">
+              You’re here alone. Share the room to invite someone.
+            </p>
+          )}
           <ul className="participant-list">
             {room.participants.map((participant) => {
               const readiness =
@@ -1640,45 +1918,68 @@ export default function LocalPlaybackRoom({
                   <span>
                     {participant.username}
                     <small>
-                      {participant.online ? 'Online' : 'Reconnecting'} · Video{' '}
-                      {mediaStatusText(readiness)} · Subtitles{' '}
-                      {subtitleReadiness}
+                      {!socket.connected
+                        ? 'Presence unavailable'
+                        : !participant.online
+                          ? 'Reconnecting'
+                          : 'Online'}
+                      {socket.connected &&
+                        participant.online &&
+                        currentMedia &&
+                        ' · Video ' + mediaStatusText(readiness)}
+                      {socket.connected &&
+                        participant.online &&
+                        subtitleState?.subtitle &&
+                        ' · Subtitles ' + subtitleReadiness}
                     </small>
                   </span>
                   {participant.isHost && <b className="host-badge">HOST</b>}
-                  {readiness === 'ready' && (
-                    <Check
-                      className="ready-check"
-                      size={15}
-                      aria-label="Video ready"
-                    />
-                  )}
+                  {socket.connected &&
+                    participant.online &&
+                    currentMedia &&
+                    readiness === 'ready' && (
+                      <Check
+                        className="ready-check"
+                        size={15}
+                        aria-label="Video ready"
+                      />
+                    )}
                 </li>
               )
             })}
           </ul>
         </div>
-        <div className="local-readiness" aria-live="polite">
-          <span className={`readiness-dot ${localStatus}`} />
-          <div>
-            <strong>{mediaStatusText(localStatus)}</strong>
-            <small>
-              {localStatus === 'ready'
-                ? 'Your local copy matches the room.'
-                : localStatus === 'mismatch'
-                  ? 'Choose the same video copy as the host.'
-                  : localStatus === 'unsupported'
-                    ? 'Try an MP4 or WebM supported by this browser.'
-                    : localStatus === 'checking'
-                      ? 'Reading metadata and a small file sample.'
-                      : currentMedia
-                        ? 'Select the host’s video from your device.'
-                        : 'Waiting for the host to select a video.'}{' '}
-              · Subtitles {subtitleStatus}
-            </small>
+        {(currentMedia || localStatus !== 'waiting') && (
+          <div className="local-readiness" aria-live="polite">
+            <span className={`readiness-dot ${localStatus}`} />
+            <div>
+              <strong>
+                {localStatus === 'waiting' && !currentMedia
+                  ? emptyStatus
+                  : mediaStatusText(localStatus)}
+              </strong>
+              <small>
+                {localStatus === 'ready'
+                  ? 'Your local copy matches the room.'
+                  : localStatus === 'mismatch'
+                    ? 'Choose the same video copy as the host.'
+                    : localStatus === 'unsupported'
+                      ? 'Try an MP4 or WebM supported by this browser.'
+                      : localStatus === 'checking'
+                        ? 'Reading metadata and a small file sample.'
+                        : currentMedia
+                          ? 'Select the host’s video from your device.'
+                          : isHost
+                            ? 'Choose a video to start watching.'
+                            : 'You’ll need a matching local file.'}
+                {(subtitleState?.subtitle ||
+                  subtitleStatus === 'unsupported') &&
+                  ' · Subtitles ' + subtitleStatus}
+              </small>
+            </div>
+            <span className="ready-file-name" title={file?.name}>{file?.name ?? ''}</span>
           </div>
-          <span className="ready-file-name">{file?.name ?? ''}</span>
-        </div>
+        )}
       </div>
       {dragging && (
         <div className="drop-hint">Drop your video to select it</div>

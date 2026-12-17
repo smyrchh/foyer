@@ -133,6 +133,26 @@ export class PlaybackStateStore {
     return { media, playback: { ...state.playback } }
   }
 
+  removeMedia(input: Pick<PlaybackCommandInput, 'roomId' | 'mediaId' | 'expectedRevision' | 'serverSessionId'>) {
+    const state = this.get(input.roomId)
+    if (input.serverSessionId !== serverSessionId ||
+        state.media?.mediaId !== input.mediaId ||
+        state.playback.revision !== input.expectedRevision)
+      throw new PlaybackOperationError('STALE_PLAYBACK')
+
+    state.media = null
+    state.readiness.clear()
+    state.playback = {
+      ...state.playback,
+      mediaId: null,
+      isPlaying: false,
+      positionSeconds: 0,
+      playbackRate: 1,
+      revision: state.playback.revision + 1,
+      updatedAt: this.now(),
+    }
+  }
+
   setReadiness(
     roomId: string,
     userId: string,

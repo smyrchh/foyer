@@ -1221,3 +1221,254 @@ test('a cancelled worker cannot overwrite a replacement MP4 and local VTT captio
     .toBe(1)
   await expect(host.locator('.watch-error')).toHaveCount(0)
 })
+
+const removeShared = (page: Page) =>
+  page.getByRole('button', { name: 'Remove video from room', exact: true })
+async function expectEmpty(page: Page) {
+  await expect(page.locator('.video-empty-state')).toBeVisible()
+  await expect(page.locator('.watch-heading h2')).toHaveText(
+    'Choose a film to begin',
+  )
+  await expect(
+    page.locator('video, track, .local-tracks, .ready-check'),
+  ).toHaveCount(0)
+  await expect(page.locator('.caption-settings')).toBeHidden()
+  await expect(page.locator('.player-controls input')).toHaveCount(0)
+  await expect(removeShared(page)).toHaveCount(0)
+}
+
+test('video removal releases a paused solo host copy in focus and fullscreen and allows immediate reuse', async ({
+  participants,
+}) => {
+  const [host] = await participants(1, true)
+  await host.setViewportSize({ width: 375, height: 812 })
+  await create(host)
+  const pick = host.getByLabel('Choose or replace local video')
+  for (const mode of ['Focus mode', 'Fullscreen']) {
+    await pick.setInputFiles(videoFile)
+    await ready(host)
+    const original = await host.locator('video').getAttribute('src')
+    const toggle = host.getByRole('button', { name: mode, exact: true })
+    await toggle.tap()
+    const frame = host.locator(
+      mode === 'Fullscreen' ? '.film-shell:fullscreen' : '.film-shell.cinema',
+    )
+    await expect(frame).toBeVisible()
+    await removeShared(host).tap()
+    await expectEmpty(host)
+    await expect(frame).toBeVisible()
+    await expect
+      .poll(() =>
+        host.evaluate(async (url) => {
+          try {
+            return (await fetch(url!)).ok
+          } catch {
+            return false
+          }
+        }, original),
+      )
+      .toBe(false)
+    await toggle.tap()
+    await expect(frame).toHaveCount(0)
+  }
+})
+
+test('video removal distinguishes a local release from clearing playback and captions across a restart', async ({
+  participants,
+  request,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  for (const page of [host, viewer]) {
+    await page.getByText('Subtitles & appearance', { exact: true }).click()
+    await page
+      .getByLabel('Choose local subtitle file', { exact: true })
+      .setInputFiles(captionsFile)
+    await expect(page.locator('.local-readiness')).toContainText(
+      'Subtitles ready',
+    )
+  }
+  await expect(removeShared(viewer)).toHaveCount(0)
+  await seek(host, 12)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(viewer)).toBeGreaterThan(12)
+  await viewer.getByRole('button', { name: 'Remove local video' }).click()
+  await expect(viewer.locator('video, track')).toHaveCount(0)
+  await expect(viewer.locator('.video-empty-state')).toContainText(
+    'sample.webm',
+  )
+  await expect(host.locator('.ready-check')).toHaveCount(1)
+  await expect(host.locator('video')).toHaveJSProperty('paused', false)
+  await viewer.getByLabel('Choose your local copy').setInputFiles(videoFile)
+  await ready(viewer)
+  await expect
+    .poll(async () =>
+      Math.abs((await position(host)) - (await position(viewer))),
+    )
+    .toBeLessThan(1)
+  await expect(viewer.locator('.caption-settings')).toContainText(
+    'Select your local subtitle file',
+  )
+  await host.getByLabel('Focus mode', { exact: true }).click()
+  await removeShared(host).click()
+  await host.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(host.locator('video')).toHaveCount(1)
+  await removeShared(host).click()
+  await host.getByRole('button', { name: 'Remove for everyone' }).click()
+  for (const page of [host, viewer]) await expectEmpty(page)
+  await host.getByLabel('Focus mode', { exact: true }).click()
+  expect((await request.post('http://127.0.0.1:4312/restart')).ok()).toBe(true)
+  for (const page of [host, viewer]) {
+    await expect(page.locator('.lobby-actions')).toContainText('Connected', {
+      timeout: 20000,
+    })
+    await page.reload()
+    await expect(page.locator('.sync-summary')).toContainText(
+      /No video selected|Waiting for the host/,
+      { timeout: 20000 },
+    )
+    await expectEmpty(page)
+  }
+  await load(host, viewer)
+  await expect(host.locator('video')).toHaveJSProperty('paused', true)
+  await expect(host.locator('track')).toHaveCount(0)
+  expect(await position(viewer)).toBeLessThan(0.5)
+})
+
+test('video removal during MKV preparation invalidates the viewer worker and a pending host seek', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await withoutNativeMkv(viewer)
+  await join(viewer, await create(host))
+  const movie = resolve('e2e/fixtures/tracks.mkv')
+  await host.getByLabel('Choose or replace local video').setInputFiles(movie)
+  await ready(host)
+  let release!: () => void
+  const blocked = new Promise<void>((done) => {
+    release = done
+  })
+  await viewer.route('**/convert.worker.ts*', async (route) => {
+    await blocked
+    await route.continue().catch(() => {})
+  })
+  try {
+    await viewer.getByLabel('Choose your local copy').setInputFiles(movie)
+    await expect(
+      viewer.getByRole('button', { name: 'Cancel processing' }),
+    ).toBeVisible()
+    await removeShared(host).click()
+    await host.getByRole('button', { name: 'Remove for everyone' }).click()
+    await expectEmpty(viewer)
+  } finally {
+    release()
+  }
+  await load(host, viewer)
+  await host.evaluate(() => {
+    const video = document.querySelector('video')!
+    Object.defineProperty(video, 'seeking', {
+      configurable: true,
+      get: () => true,
+    })
+    video.dispatchEvent(new Event('seeking'))
+  })
+  await expect(host.locator('.player-status')).toContainText('Seeking')
+  await removeShared(host).click()
+  await host.getByRole('button', { name: 'Remove for everyone' }).click()
+  await expectEmpty(host)
+  await expectEmpty(viewer)
+})
+
+test('video removal leaves local music playing and the shared queue intact', async ({
+  participants,
+}) => {
+  const [host] = await participants(1)
+  await create(host)
+  await host
+    .getByLabel('Choose or replace local video')
+    .setInputFiles(videoFile)
+  await ready(host)
+  await host.getByRole('link', { name: 'Music', exact: true }).click()
+  await expect(host.getByRole('button', { name: 'Add tracks' })).toBeEnabled()
+  // 30 seconds of silent PCM, generated locally without external assets.
+  const buffer = Buffer.alloc(44 + 8000 * 2 * 30)
+  buffer.write('RIFF')
+  buffer.writeUInt32LE(buffer.length - 8, 4)
+  buffer.write('WAVEfmt ', 8)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(8000, 24)
+  buffer.writeUInt32LE(16000, 28)
+  buffer.writeUInt16LE(2, 32)
+  buffer.writeUInt16LE(16, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(buffer.length - 44, 40)
+  await host
+    .locator('input[accept^="audio"]')
+    .setInputFiles({ name: 'quiet.wav', mimeType: 'audio/wav', buffer })
+  await host
+    .locator('.record-controls')
+    .getByRole('button', { name: 'Play playback' })
+    .click()
+  await expect(host.locator('audio')).toHaveJSProperty('paused', false)
+  const url = await host.locator('audio').getAttribute('src')
+  await host.getByRole('link', { name: 'Watch', exact: true }).click()
+  await removeShared(host).click()
+  await expectEmpty(host)
+  await expect(host.locator('audio')).toHaveAttribute('src', url!)
+  await expect(host.locator('audio')).toHaveJSProperty('paused', false)
+  await expect(host.locator('.mini-player')).toContainText('quiet.wav')
+  await host.getByRole('link', { name: 'Music', exact: true }).click()
+  await expect(host.locator('.queue li')).toHaveCount(1)
+})
+
+test('invalid invitations offer a return path and no history does not show a broken rejoin action', async ({
+  participants,
+}) => {
+  const [page] = await participants(1)
+  for (const path of ['/r/bad', '/room/bad']) {
+    await page.goto(path)
+    await expect(page.getByRole('alert')).toContainText(
+      'Invalid invitation link',
+    )
+    await page.getByRole('link', { name: 'Back to Afterhours' }).click()
+    await expect(page.getByLabel('Your name')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Rejoin room' })).toHaveCount(
+      0,
+    )
+  }
+})
+
+test('a delayed initial connection and long filenames remain usable on a narrow screen', async ({
+  participants,
+}) => {
+  const [host] = await participants(1, true)
+  await host.setViewportSize({width: 360, height: 740})
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await host.route('**/socket.io/**', async route => {
+    await pending
+    await route.continue()
+  }, {times: 1})
+  await host.goto('/')
+  await host.getByLabel('Your name').fill('W'.repeat(32))
+  await host.getByRole('button', { name: 'Create room', exact: true }).click()
+  try {
+    await expect(host.getByText(/Waking the room server/)).toBeVisible()
+    await expect(host.getByRole('alert')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(host.locator('.video-empty-state')).toBeVisible()
+  await host.getByLabel('Choose or replace local video').setInputFiles({
+    name: 'W'.repeat(200) + '.webm',
+    mimeType: 'video/webm',
+    buffer: await readFile(videoFile),
+  })
+  await ready(host)
+  expect(await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(await host.locator('.watch-heading h2').evaluate(el => el.clientHeight)).toBeLessThan(70)
+  await expect(removeShared(host)).toBeInViewport()
+})
