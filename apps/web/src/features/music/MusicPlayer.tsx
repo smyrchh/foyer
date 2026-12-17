@@ -31,6 +31,7 @@ import { Visualizer } from './Visualizer'
 import VinylRecord from './VinylRecord'
 import TiltedCard from '../../components/ui/TiltedCard'
 import { useRoomMusic } from './useRoomMusic'
+import { KeycapButton } from '../../components/ui/KeycapButton'
 import Commands, { type Action } from '../../components/ui/Commands'
 import './music.css'
 
@@ -229,6 +230,10 @@ export default function MusicPlayer({
   }, [state, ready, track, connected, tick, offset, enableAttempt, command])
   async function load(files: File[], matchOnly: boolean) {
     if (loading || !files.length) return
+    if (!connected || !state) {
+      setError('Wait for the queue to reconnect, then add your files again.')
+      return
+    }
     if (files.length > 32) {
       setError('Choose up to 32 files at a time.')
       return
@@ -251,9 +256,16 @@ export default function MusicPlayer({
       for (const t of additions) next.set(t.metadata.fingerprint, t)
       return next
     })
-    if (!matchOnly && additions.length)
+    if (!socket.connected)
+      setError('Connection lost. Add your tracks again after reconnecting.')
+    else if (!matchOnly && additions.length)
       command({ type: 'add', tracks: additions.map((t) => t.metadata) })
-    if (failures.length) setError('Could not read: ' + failures.join(', '))
+    if (failures.length)
+      setError(
+        'Cannot read ' +
+          failures.join(', ') +
+          '. Try a playable MP3, WAV or AAC file.',
+      )
     else if (
       matchOnly &&
       !additions.some((t) =>
@@ -331,21 +343,21 @@ export default function MusicPlayer({
       disabled={!connected || (!state?.playing && !ready)}
     />
   )
-  const status = !connected
-    ? 'Reconnecting…'
-    : decodeError && decodeError === src
-      ? 'Audio codec unavailable'
-      : !track
-        ? 'Queue empty'
-        : !matched
-          ? 'Choose your matching copy'
-          : blocked
-            ? 'Tap play to enable audio'
-            : !ready
-              ? 'Preparing audio…'
-              : state?.playing
-                ? 'Playing'
-                : 'Ready to listen'
+  const finished =
+    !!track && !state?.playing && (state?.position ?? 0) >= track.duration
+  function listeningStatus() {
+    if (!transportConnected) return 'Reconnecting…'
+    if (!connected || !state) return 'Syncing queue…'
+    if (loading) return 'Reading local files…'
+    if (decodeError && decodeError === src) return 'Audio codec unavailable'
+    if (!track) return state.queue.length ? 'Choose a track' : 'Queue empty'
+    if (!matched) return 'Choose your matching copy'
+    if (blocked) return 'Tap play to enable audio'
+    if (!ready) return 'Preparing audio…'
+    if (state.playing) return 'Playing'
+    return finished ? 'Playback ended' : 'Ready to listen'
+  }
+  const status = listeningStatus()
   return (
     <>
       <audio
@@ -383,10 +395,18 @@ export default function MusicPlayer({
           <MiniPlayer
             roomId={roomId}
             title={track.title}
-            subtitle={track.artist || status}
+            subtitle={
+              (connected &&
+                ready &&
+                !blocked &&
+                !finished &&
+                !loading &&
+                track.artist) ||
+              status
+            }
             art={art}
             controls={controls}
-            next={() => command({ type: 'next' })}
+            next={connected ? () => command({ type: 'next' }) : undefined}
           />
         )
       ) : (
@@ -412,7 +432,7 @@ export default function MusicPlayer({
             />
             <header>
               <div className="listen-header-left">
-                <p className="eyebrow">NOW PLAYING</p>
+                <p className="eyebrow">{track ? 'NOW PLAYING' : 'MUSIC'}</p>
                 <div
                   className="presentation-toggle"
                   role="group"
@@ -479,91 +499,128 @@ export default function MusicPlayer({
                 </TiltedCard>
               </div>
             )}
-            <NowPlaying track={track} />
-            <MediaTimeline
-              key={track?.id}
-              position={ready ? position : 0}
-              duration={track?.duration ?? 0}
-              disabled={!connected || !track}
-              onSeek={(position) => command({ type: 'seek', position })}
-            />
-            <div className="record-controls">
-              <button
-                title="Shuffle queue order"
-                aria-label="Shuffle queue order"
-                disabled={!connected || !track}
-                onClick={() => command({ type: 'shuffle' })}
-              >
-                <Shuffle />
-              </button>
-              <button
-                aria-label="Previous track"
-                disabled={!connected || !track}
-                onClick={() => command({ type: 'previous' })}
-              >
-                <SkipBack />
-              </button>
-              {controls}
-              <button
-                aria-label="Next track"
-                disabled={!connected || !track}
-                onClick={() => command({ type: 'next' })}
-              >
-                <SkipForward />
-              </button>
-              <button
-                disabled={!connected || !track}
-                aria-label={'Repeat ' + (state?.repeat ?? 'off')}
-                title={'Repeat ' + (state?.repeat ?? 'off')}
-                aria-pressed={!!state && state.repeat !== 'off'}
-                onClick={() =>
-                  command({
-                    type: 'repeat',
-                    mode:
-                      state?.repeat === 'off'
-                        ? 'all'
-                        : state?.repeat === 'all'
-                          ? 'one'
-                          : 'off',
-                  })
-                }
-              >
-                <Repeat />
-                {state?.repeat === 'one' ? '1' : ''}
-              </button>
-            </div>
-            <div className="music-footer">
-              <VolumeControl element={audio} />
-              {analyser ? (
-                <Visualizer analyser={analyser} />
-              ) : (
-                <button onClick={() => void activate()}>
-                  Enable visualizer
-                </button>
-              )}
-            </div>
+            {!track && (
+              <div className="record-info">
+                <h2>
+                  {connected && state && !state.queue.length
+                    ? 'Add your first track'
+                    : status}
+                </h2>
+                {connected && state && !state.queue.length && (
+                  <>
+                    <p>
+                      Drop audio here. Everyone listens from their own copy.
+                    </p>
+                    <KeycapButton
+                      className="button"
+                      disabled={loading}
+                      onClick={() => pick(false)}
+                    >
+                      <Plus size={15} /> Add tracks
+                    </KeycapButton>
+                  </>
+                )}
+              </div>
+            )}
+            {track && (
+              <>
+                <NowPlaying track={track} />
+                <MediaTimeline
+                  key={track?.id}
+                  position={ready ? position : 0}
+                  duration={track?.duration ?? 0}
+                  disabled={!connected || !ready}
+                  onSeek={(position) => command({ type: 'seek', position })}
+                />
+                <div className="record-controls">
+                  <button
+                    title="Shuffle queue order"
+                    aria-label="Shuffle queue order"
+                    disabled={!connected || !track}
+                    onClick={() => command({ type: 'shuffle' })}
+                  >
+                    <Shuffle />
+                  </button>
+                  <button
+                    aria-label="Previous track"
+                    disabled={!connected || !track}
+                    onClick={() => command({ type: 'previous' })}
+                  >
+                    <SkipBack />
+                  </button>
+                  {controls}
+                  <button
+                    aria-label="Next track"
+                    disabled={!connected || !track}
+                    onClick={() => command({ type: 'next' })}
+                  >
+                    <SkipForward />
+                  </button>
+                  <button
+                    disabled={!connected || !track}
+                    aria-label={'Repeat ' + (state?.repeat ?? 'off')}
+                    title={'Repeat ' + (state?.repeat ?? 'off')}
+                    aria-pressed={!!state && state.repeat !== 'off'}
+                    onClick={() =>
+                      command({
+                        type: 'repeat',
+                        mode:
+                          state?.repeat === 'off'
+                            ? 'all'
+                            : state?.repeat === 'all'
+                              ? 'one'
+                              : 'off',
+                      })
+                    }
+                  >
+                    <Repeat />
+                    {state?.repeat === 'one' ? '1' : ''}
+                  </button>
+                </div>
+                <div className="music-footer">
+                  <VolumeControl element={audio} />
+                  {analyser ? (
+                    <Visualizer analyser={analyser} />
+                  ) : (
+                    <button onClick={() => void activate()}>
+                      Enable visualizer
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
           <aside className="queue">
             <header>
               <h3>Shared queue</h3>
-              <span>{state?.queue.length ?? 0} tracks</span>
+              {state && (
+                <span>
+                  {state.queue.length}{' '}
+                  {state.queue.length === 1 ? 'track' : 'tracks'}
+                </span>
+              )}
             </header>
-            <div className="queue-actions">
-              <button
-                disabled={loading || !connected || !state}
-                onClick={() => pick(false)}
-              >
-                <Plus size={15} /> Add tracks
-              </button>
-              <button disabled={loading || !track} onClick={() => pick(true)}>
-                Match my files
-              </button>
-            </div>
+            {!!state?.queue.length && (
+              <div className="queue-actions">
+                <button
+                  disabled={loading || !connected || !state}
+                  onClick={() => pick(false)}
+                >
+                  <Plus size={15} /> Add tracks
+                </button>
+                <button
+                  disabled={loading || !connected}
+                  onClick={() => pick(true)}
+                >
+                  Match my files
+                </button>
+              </div>
+            )}
             {loading && <p role="status">Reading local files…</p>}
             {!loading && !state?.queue.length && (
               <p className="queue-empty">
                 {connected
-                  ? 'Add local audio to start. Everyone selects their own matching files.'
+                  ? 'Tracks you add will appear here.'
                   : 'Connecting to the shared queue…'}
               </p>
             )}
@@ -616,7 +673,10 @@ export default function MusicPlayer({
             <div className="listening-status">
               {room.participants.map((p) => (
                 <small key={p.userId}>
-                  {p.username} · {participantStatus(state, p)}
+                  {p.username} ·{' '}
+                  {transportConnected
+                    ? participantStatus(state, p)
+                    : 'Presence unavailable'}
                 </small>
               ))}
             </div>
@@ -636,10 +696,12 @@ function participantStatus(
   p: RoomSnapshot['participants'][number],
 ) {
   return !p.online
-    ? 'Offline'
-    : state?.ready[p.userId]
-      ? 'File ready'
-      : 'Waiting for file'
+    ? 'Reconnecting'
+    : !state?.trackId
+      ? 'Online'
+      : state?.ready[p.userId]
+        ? 'File ready'
+        : 'Waiting for file'
 }
 
 function MiniPlayer({
@@ -655,7 +717,7 @@ function MiniPlayer({
   subtitle: string
   art?: string
   controls: React.ReactNode
-  next: () => void
+  next?: () => void
 }) {
   return (
     <aside className="mini-player" aria-label="Music mini-player">
@@ -665,23 +727,21 @@ function MiniPlayer({
         <small>{subtitle}</small>
       </Link>
       {controls}
-      <button aria-label="Next track" onClick={next}>
+      <button aria-label="Next track" disabled={!next} onClick={next}>
         <SkipForward />
       </button>
     </aside>
   )
 }
 
-function NowPlaying({ track }: { track?: MusicState['queue'][number] }) {
+function NowPlaying({ track }: { track: MusicState['queue'][number] }) {
   return (
     <div className="record-info">
-      <h2>{track?.title ?? 'Choose your first track'}</h2>
+      <h2>{track.title}</h2>
       <p>
-        {track
-          ? [track.artist || 'Unknown artist', track.album]
-              .filter(Boolean)
-              .join(' · ')
-          : 'Drop audio files here to start a shared queue.'}
+        {[track.artist || 'Unknown artist', track.album]
+          .filter(Boolean)
+          .join(' · ')}
       </p>
     </div>
   )

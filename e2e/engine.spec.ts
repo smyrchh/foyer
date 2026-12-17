@@ -179,3 +179,69 @@ test('six-minute stream evicts old media during accelerated playback', async ({
   expect(result.lastStart).toBeGreaterThan(300)
   expect(result.maxSpan).toBeLessThan(60)
 })
+
+test('a timeupdate before seeking cannot classify the previous buffer as a track gap', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'probe'
+    input.type = 'file'
+    document.body.append(input)
+  })
+  await page.locator('#probe').setInputFiles(resolve('e2e/fixtures/tracks.mkv'))
+  const result = await page.evaluate(async () => {
+    const path = '/src/features/playback/engine/prepare.ts'
+    const {
+      prepare,
+    }: typeof import('../apps/web/src/features/playback/engine/prepare') =
+      await import(path)
+    const file = document.querySelector<HTMLInputElement>('#probe')!.files![0]
+    const video = document.createElement('video')
+    document.body.append(video)
+    const errors: string[] = []
+    const source = await prepare(
+      file,
+      new AbortController().signal,
+      () => {},
+      (message) => errors.push(message),
+      { force: true, audioId: 3, position: 0 },
+    )
+    const until = async (condition: () => boolean) => {
+      const started = performance.now()
+      while (!condition()) {
+        if (errors.length || performance.now() - started > 8000)
+          throw new Error(errors.join(' ') || 'Timed out waiting for media')
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    }
+    try {
+      source.attach?.(video)
+      video.src = source.url
+      await video.play()
+      video.pause()
+      video.currentTime = 32
+      await until(
+        () =>
+          !video.seeking &&
+          video.buffered.length > 0 &&
+          video.buffered.start(0) > 2 &&
+          video.buffered.end(0) >= 56,
+      )
+      video.currentTime = 2
+      // Force the observed event order with real transcoded media.
+      video.dispatchEvent(new Event('timeupdate'))
+      await until(() => !video.seeking && video.readyState >= 2)
+      return { errors, position: video.currentTime }
+    } finally {
+      source.dispose()
+      video.removeAttribute('src')
+      video.load()
+      video.remove()
+      URL.revokeObjectURL(source.url)
+    }
+  })
+  expect(result.errors).toEqual([])
+  expect(result.position).toBeCloseTo(2, 1)
+})

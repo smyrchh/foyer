@@ -41,3 +41,11 @@
 - Invite lets members copy a room ID or a compact invitation and use the device share sheet where available. Both `/room/<uuid>` and `/r/<base64url>` carry the full private room identifier. Treat either as private. Compact URLs require a frontend with this route.
 - The landing page remembers the last successful room ID on this device. Rejoining always checks the existing server membership, capacity and expiry rules. Forget removes the saved invitation and refresh marker. Leaving the last seat closes the room. Reselect the original video and subtitle files after a reload.
 - Sync insights compares this decoder to the projected room position. Sync now requests a fresh snapshot for this browser. It cannot change host playback. If decoding stalls, reload the local video, or try a local remux when playing native MKV.
+
+## Empty rooms and removing video
+
+- Without a remembered room, the home screen offers create and join. A slow initial connection shows a waiting message. An invalid invitation provides a way back to room entry.
+- Watch starts with a local file picker. When the room already has a video, choose the same original file. File size, format, sampled content and duration differences have distinct messages. After a refresh, reselect the video and any captions.
+- Use the trash button in the video controls. **Remove video from room** clears the shared video, playback position and subtitles. The host confirms when another member is present. **Remove local video** releases only a viewer’s copy. Selecting a matching file again follows the current room position. Both actions keep the original files, room and music queue.
+- While preparing a new file, **Cancel processing** stops the local operation. It does not remove a previously selected room video. If shared removal fails, check the current selection and retry after reconnecting.
+- Music distinguishes a pending queue sync from an empty queue. **Add tracks** starts the queue. **Match my files** supplies local copies of existing entries. The mini-player shows missing files and connection problems even when the track has artist metadata.
