@@ -10,6 +10,9 @@ import {
   Check,
   Trash2,
   Activity,
+  Captions,
+  Sun,
+  ChevronDown,
   Film,
   Upload,
   Maximize,
@@ -1350,14 +1353,13 @@ export default function LocalPlaybackRoom({
     >
       <div className="watch-heading">
         <div>
-          <p className="eyebrow">THE WATCH ROOM</p>
           <h2 title={currentMedia?.filename}>
             {currentMedia ? currentMedia.filename : 'Choose a film to begin'}
           </h2>
           <p className="watch-subtitle">
             {currentMedia
               ? `${currentMedia.mimeType === 'video/x-matroska' ? 'MKV' : currentMedia.mimeType.replace('video/', '').toUpperCase()} · ${formatTime(currentMedia.durationSeconds)}`
-              : 'Video stays on each device.'}
+              : ''}
           </p>
         </div>
       </div>
@@ -1530,6 +1532,7 @@ export default function LocalPlaybackRoom({
               <input
                 ref={inputRef}
                 className="visually-hidden"
+                tabIndex={-1}
                 type="file"
                 accept="video/mp4,video/webm,video/x-matroska,.mp4,.webm,.mkv"
                 aria-label={
@@ -1556,7 +1559,7 @@ export default function LocalPlaybackRoom({
                       />
                     ) : (
                       <span className="viewer-control-note">
-                        Playback is controlled by the host
+                        Host controls playback
                       </span>
                     )}
                   </div>
@@ -1584,6 +1587,17 @@ export default function LocalPlaybackRoom({
                 </>
               )}
               <div className="screen-controls">
+                {objectUrl && subtitleTrack && (
+                  <button
+                    type="button"
+                    aria-label="Toggle captions"
+                    title="Toggle captions (C)"
+                    aria-pressed={subtitleTrack.enabled}
+                    onClick={() => captions.current?.toggle()}
+                  >
+                    <Captions />
+                  </button>
+                )}
                 {showRemove && (
                   <button
                     type="button"
@@ -1612,7 +1626,7 @@ export default function LocalPlaybackRoom({
                   aria-pressed={ambient}
                   onClick={toggleAmbient}
                 >
-                  ◌
+                  <Sun />
                 </button>
                 <button
                   type="button"
@@ -1817,9 +1831,12 @@ export default function LocalPlaybackRoom({
         <button
           className="sync-summary"
           aria-label="Open sync insights"
+          title="Sync insights and manual resync"
           onClick={() => setInsights(true)}
         >
+          <Activity size={16} />
           <SyncIndicator>{statusText}</SyncIndicator>
+          <ChevronDown size={14} />
         </button>
 
         {objectUrl && (
@@ -1897,7 +1914,7 @@ export default function LocalPlaybackRoom({
           )}
           {room.participants.length === 1 && (
             <p className="presence-hint">
-              You’re here alone. Share the room to invite someone.
+              Share the invite link to bring someone in.
             </p>
           )}
           <ul className="participant-list">
@@ -1977,7 +1994,11 @@ export default function LocalPlaybackRoom({
                   ' · Subtitles ' + subtitleStatus}
               </small>
             </div>
-            <span className="ready-file-name" title={file?.name}>{file?.name ?? ''}</span>
+            {file && file.name !== currentMedia?.filename && (
+              <span className="ready-file-name" title={file.name}>
+                {file.name}
+              </span>
+            )}
           </div>
         )}
       </div>

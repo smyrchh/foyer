@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
   ArrowDown,
@@ -59,7 +60,7 @@ function useObjectUrl(blob?: Blob) {
 }
 
 function useArtworkColor(art?: string) {
-  const [color, setColor] = useState('#39463d')
+  const [color, setColor] = useState('#272727')
   useEffect(() => {
     if (!art) return
     const image = new Image()
@@ -83,17 +84,17 @@ function useArtworkColor(art?: string) {
           Math.round(25 + Math.min(60, (n / 64) * 0.24))
         setColor(`rgb(${muted(r)}, ${muted(g)}, ${muted(b)})`)
       } catch {
-        setColor('#39463d')
+        setColor('#272727')
       }
     }
-    image.onerror = () => setColor('#39463d')
+    image.onerror = () => setColor('#272727')
     image.src = art
     return () => {
       image.onload = null
       image.onerror = null
     }
   }, [art])
-  return art ? color : '#39463d'
+  return art ? color : '#272727'
 }
 
 export default function MusicPlayer({
@@ -393,6 +394,7 @@ export default function MusicPlayer({
       {compact ? (
         track && (
           <MiniPlayer
+            outlet={outlet}
             roomId={roomId}
             title={track.title}
             subtitle={
@@ -432,7 +434,6 @@ export default function MusicPlayer({
             />
             <header>
               <div className="listen-header-left">
-                <p className="eyebrow">{track ? 'NOW PLAYING' : 'MUSIC'}</p>
                 <div
                   className="presentation-toggle"
                   role="group"
@@ -543,6 +544,7 @@ export default function MusicPlayer({
                   </button>
                   <button
                     aria-label="Previous track"
+                    title="Previous track"
                     disabled={!connected || !track}
                     onClick={() => command({ type: 'previous' })}
                   >
@@ -551,6 +553,7 @@ export default function MusicPlayer({
                   {controls}
                   <button
                     aria-label="Next track"
+                    title="Next track"
                     disabled={!connected || !track}
                     onClick={() => command({ type: 'next' })}
                   >
@@ -580,7 +583,11 @@ export default function MusicPlayer({
                 <div className="music-footer">
                   <VolumeControl element={audio} />
                   {analyser ? (
-                    <Visualizer analyser={analyser} />
+                    <Visualizer
+                      analyser={
+                        state?.playing && ready && !blocked ? analyser : null
+                      }
+                    />
                   ) : (
                     <button onClick={() => void activate()}>
                       Enable visualizer
@@ -633,6 +640,7 @@ export default function MusicPlayer({
                   <button
                     disabled={!connected}
                     className="queue-title"
+                    title={entry.title}
                     onClick={() => command({ type: 'select', id: entry.id })}
                   >
                     <strong>{entry.title}</strong>
@@ -644,6 +652,7 @@ export default function MusicPlayer({
                   </button>
                   <button
                     aria-label={'Move ' + entry.title + ' up'}
+                    title={'Move ' + entry.title + ' up'}
                     disabled={!connected || !i}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i - 1 })
@@ -653,6 +662,7 @@ export default function MusicPlayer({
                   </button>
                   <button
                     aria-label={'Move ' + entry.title + ' down'}
+                    title={'Move ' + entry.title + ' down'}
                     disabled={!connected || i === state.queue.length - 1}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i + 1 })
@@ -663,6 +673,7 @@ export default function MusicPlayer({
                   <button
                     disabled={!connected}
                     aria-label={'Remove ' + entry.title}
+                    title={'Remove ' + entry.title}
                     onClick={() => command({ type: 'remove', id: entry.id })}
                   >
                     <X />
@@ -705,6 +716,7 @@ function participantStatus(
 }
 
 function MiniPlayer({
+  outlet,
   roomId,
   title,
   subtitle,
@@ -712,6 +724,7 @@ function MiniPlayer({
   controls,
   next,
 }: {
+  outlet?: HTMLElement | null
   roomId: string
   title: string
   subtitle: string
@@ -719,7 +732,7 @@ function MiniPlayer({
   controls: React.ReactNode
   next?: () => void
 }) {
-  return (
+  const player = (
     <aside className="mini-player" aria-label="Music mini-player">
       {art && <img src={art} alt="" />}
       <Link to={'/room/' + roomId + '/music'}>
@@ -727,17 +740,23 @@ function MiniPlayer({
         <small>{subtitle}</small>
       </Link>
       {controls}
-      <button aria-label="Next track" disabled={!next} onClick={next}>
+      <button
+        aria-label="Next track"
+        title="Next track"
+        disabled={!next}
+        onClick={next}
+      >
         <SkipForward />
       </button>
     </aside>
   )
+  return outlet ? createPortal(player, outlet) : player
 }
 
 function NowPlaying({ track }: { track: MusicState['queue'][number] }) {
   return (
     <div className="record-info">
-      <h2>{track.title}</h2>
+      <h2 title={track.title}>{track.title}</h2>
       <p>
         {[track.artist || 'Unknown artist', track.album]
           .filter(Boolean)

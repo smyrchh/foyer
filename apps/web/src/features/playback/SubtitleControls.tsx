@@ -547,6 +547,7 @@ export default function SubtitleControls({
           <input
             ref={inputRef}
             className="visually-hidden"
+            tabIndex={-1}
             type="file"
             accept=".srt,.vtt,application/x-subrip,text/vtt"
             aria-label="Choose local subtitle file"
@@ -649,7 +650,7 @@ export default function SubtitleControls({
         {localStatus === 'mismatch' ? 'Subtitle files differ. Choose the same track or SRT/VTT as the host.'
           : track && !trackUrl && localStatus === 'waiting' ? 'Choose the matching track on this device or skip subtitles.'
           : track
-          ? `${myStatus ?? 'waiting'} · Each person’s subtitle file stays on their device.`
+          ? 'Subtitle files stay on each device.'
           : embedded && !embedded.tracks.length ? 'No embedded tracks. Choose a local SRT or WebVTT file.' : 'SRT and WebVTT supported. Subtitle files stay on each device.'}
       </p>
     </section>

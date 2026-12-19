@@ -5,5 +5,12 @@ export function KeycapButton({
   type = 'button',
   ...props
 }: ComponentProps<'button'>) {
-  return <button type={type} className={`keycap ${className}`} {...props} />
+  return (
+    <button
+      title={props['aria-label']}
+      type={type}
+      className={`keycap ${className}`}
+      {...props}
+    />
+  )
 }

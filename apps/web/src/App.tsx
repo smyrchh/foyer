@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import {
   BrowserRouter,
   Navigate,
@@ -8,7 +8,16 @@ import {
   useNavigate,
   useMatch,
 } from 'react-router-dom'
-import { Share2, Moon } from 'lucide-react'
+import {
+  Share2,
+  LogOut,
+  Film,
+  Music2,
+  UserRound,
+  Plus,
+  LogIn,
+  ArrowRight,
+} from 'lucide-react'
 import {
   roomIdSchema,
   type RoomAck,
@@ -17,12 +26,9 @@ import {
 import { getOrCreateSession } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { connectRoomSocket, type RoomSocket } from './lib/room-socket'
-import MusicPlayer from './features/music/MusicPlayer'
-import LocalPlaybackRoom from './features/playback/LocalPlaybackRoom'
+import PublicLanding from './features/landing/PublicLanding'
 import RoomCat from './components/ui/RoomCat'
-import AppBackground, {
-  type BackgroundProfile,
-} from './components/ui/AppBackground'
+import Wordmark from './components/ui/Wordmark'
 import { KeycapButton } from './components/ui/KeycapButton'
 
 import Commands, { type Action } from './components/ui/Commands'
@@ -34,33 +40,12 @@ import {
   isUnavailable,
 } from './lib/invite'
 
-function Brand() {
-  return (
-    <Link className="brand" to="/" aria-label="Afterhours home">
-      <span className="brand-icon">
-        <Moon size={17} fill="currentColor" />
-      </span>
-      <span>
-        afterhours<span className="brand-period">.</span>
-      </span>
-    </Link>
-  )
-}
-function Navigation({
-  onToggleSlot,
-}: {
-  onToggleSlot: (node: HTMLDivElement | null) => void
-}) {
-  return (
-    <header className="site-header">
-      <div className="container nav-inner">
-        <Brand />
-        <div ref={onToggleSlot} className="cat-toggle-slot" />
-      </div>
-    </header>
-  )
-}
-function useIdentity() {
+const MusicPlayer = lazy(() => import('./features/music/MusicPlayer'))
+const LocalPlaybackRoom = lazy(
+  () => import('./features/playback/LocalPlaybackRoom'),
+)
+
+function useIdentity(enabled: boolean) {
   const [identity, setIdentity] = useState<{
     userId: string
     token: string
@@ -68,6 +53,7 @@ function useIdentity() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   useEffect(() => {
+    if (!enabled) return
     let alive = true
     getOrCreateSession()
       .then((s) => {
@@ -89,8 +75,8 @@ function useIdentity() {
       alive = false
       data.subscription.unsubscribe()
     }
-  }, [])
-  return { identity, error, loading }
+  }, [enabled])
+  return { identity, error, loading: enabled && loading }
 }
 // Never queue a create/join packet on a disconnected socket. A cold server
 // can take longer than the operation timeout to accept the first connection.
@@ -195,10 +181,12 @@ function LandingPage({
   auth,
   socket,
   onJoined,
+  startEntry,
   onToggleSlot,
 }: {
   auth: IdentityState
   socket: RoomSocket | null
+  startEntry: () => void
   onJoined: (room: RoomSnapshot) => void
   onToggleSlot: (node: HTMLDivElement | null) => void
 }) {
@@ -207,6 +195,11 @@ function LandingPage({
     localStorage.getItem('afterhours.username') ?? '',
   )
   const [roomId, setRoomId] = useState('')
+  const [joining, setJoining] = useState(false)
+  const inviteInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (joining) inviteInput.current?.focus()
+  }, [joining])
   const [lastRoom, setLastRoom] = useState(() => {
     const saved = localStorage.getItem('afterhours.lastRoom')
     return saved && roomIdSchema.safeParse(saved).success ? saved : null
@@ -277,10 +270,10 @@ function LandingPage({
     }
   }
   const canJoin = !!socket && validName && !authLoading && !busy
+  const pending = !!busy || authLoading || !!authError || (validName && !socket)
   return (
-    <main className="entry">
-      <div className="entry-top">
-        <span>afterhours.</span>
+    <PublicLanding
+      utilities={
         <div className="entry-actions">
           <Commands
             actions={
@@ -297,89 +290,131 @@ function LandingPage({
           />
           <div ref={onToggleSlot} className="cat-toggle-slot" />
         </div>
-      </div>
-      <section className="entry-content" aria-label="Create or join a room">
-        <h1>
-          afterhours<span>.</span>
-        </h1>
-        <div className="entry-form">
-          <label htmlFor="username">Your name</label>
+      }
+    >
+      <form
+        className="entry-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!validName) {
+            setError('Enter a name to use in the room.')
+            document.getElementById('username')?.focus()
+          } else if (canJoin) {
+            if (joining) void join()
+            else void create()
+          }
+        }}
+      >
+        <label className="entry-field">
+          <UserRound size={18} aria-hidden="true" />
           <input
             id="username"
+            aria-label="Your name"
             autoComplete="nickname"
             maxLength={32}
+            required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Enter your name"
+            onChange={(e) => {
+              startEntry()
+              setUsername(e.target.value)
+              setError('')
+            }}
+            placeholder="Your name"
           />
+        </label>
+        <div className="entry-buttons">
           <KeycapButton
-            className="button full"
-            disabled={!canJoin}
-            onClick={create}
+            className="button start-room"
+            type={joining ? 'button' : 'submit'}
+            disabled={pending}
+            onClick={
+              joining
+                ? () => {
+                    if (canJoin) void create()
+                    else document.getElementById('username')?.focus()
+                  }
+                : undefined
+            }
           >
-            {busy === 'create' ? 'Creating…' : 'Create room'}
+            <Plus size={18} /> {busy === 'create' ? 'Creating…' : 'Create room'}
           </KeycapButton>
-          <label htmlFor="room-id">Room ID or invite link</label>
-          <div className="join-row">
+          <KeycapButton
+            className="button enter-invite"
+            aria-controls="invite-entry"
+            aria-expanded={joining}
+            disabled={!!busy}
+            onClick={() => {
+              setJoining(!joining)
+              setError('')
+            }}
+          >
+            <LogIn size={17} /> Join room
+          </KeycapButton>
+        </div>
+        <div hidden={!joining} id="invite-entry">
+          <div className="entry-field">
             <input
               id="room-id"
+              ref={inviteInput}
+              aria-label="Room ID or invite link"
+              required={joining}
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
-              placeholder="Paste an invite link or ID"
+              placeholder="Room ID or invite link"
             />
-            <KeycapButton
-              className="button button-secondary"
-              disabled={!canJoin}
-              onClick={() => join()}
-            >
-              {busy === 'join' ? 'Joining…' : 'Join room'}
-            </KeycapButton>
+            {joining && (
+              <button type="submit" disabled={pending}>
+                {busy === 'join' ? 'Joining…' : 'Join'} <ArrowRight size={16} />
+              </button>
+            )}
           </div>
-          {lastRoom && (
-            <section
-              className="last-room"
-              aria-label="Continue where you left off"
-            >
-              <strong>Continue where you left off</strong>
-              <code>{lastRoom}</code>
-              <div className="panel-actions">
-                <KeycapButton
-                  className="button secondary-button"
-                  disabled={!canJoin}
-                  onClick={() => join(lastRoom)}
-                >
-                  {busy === 'rejoin' ? 'Rejoining…' : 'Rejoin room'}
-                </KeycapButton>
-                <button
-                  className="text-button"
-                  disabled={!!busy}
-                  onClick={forget}
-                >
-                  Forget room
-                </button>
-              </div>
-            </section>
-          )}
-          {entry.slow && (
-            <p role="status">Waking the room server… This can take a moment.</p>
-          )}
-          {authError && (
-            <button className="text-button" onClick={() => location.reload()}>
-              Retry sign-in
-            </button>
-          )}
-          {authLoading && <p role="status">Preparing your identity…</p>}
-          {(error || authError) && (
-            <p className="error" role="alert">
-              {error || authError}
-            </p>
-          )}
         </div>
-      </section>
-      <div className="entry-foot">
-        <span>Private rooms · Local files</span>
-      </div>
-    </main>
+        {lastRoom && (
+          <section
+            className="last-room"
+            aria-label="Continue where you left off"
+          >
+            <strong>Continue where you left off</strong>
+            <code>{lastRoom}</code>
+            <div className="panel-actions">
+              <KeycapButton
+                className="button secondary-button"
+                disabled={!canJoin}
+                onClick={() => join(lastRoom)}
+              >
+                {busy === 'rejoin' ? 'Rejoining…' : 'Rejoin room'}
+              </KeycapButton>
+              <button
+                type="button"
+                className="text-button"
+                disabled={!!busy}
+                onClick={forget}
+              >
+                Forget room
+              </button>
+            </div>
+          </section>
+        )}
+        {entry.slow && (
+          <p role="status">Waking the room server… This can take a moment.</p>
+        )}
+        {authError && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => location.reload()}
+          >
+            Retry sign-in
+          </button>
+        )}
+        {authLoading && <p role="status">Preparing your identity…</p>}
+        {(error || authError) && (
+          <p className="error" role="alert">
+            {error || authError}
+          </p>
+        )}
+      </form>
+    </PublicLanding>
   )
 }
 function SessionRoutes() {
@@ -387,7 +422,6 @@ function SessionRoutes() {
   const [catToggleSlot, setCatToggleSlot] = useState<HTMLDivElement | null>(
     null,
   )
-  const [focusMode, setFocusMode] = useState(false)
   const [sharing, setSharing] = useState(false)
   const shortRoute = useMatch('/r/:code')
   const shortId = shortRoute && parseInvite(shortRoute.pathname)
@@ -397,7 +431,12 @@ function SessionRoutes() {
       ? roomRoute.params.roomId!.toLowerCase()
       : ''
   const listening = roomRoute?.params['*'] === 'music'
-  const auth = useIdentity()
+  // Visitors can explore the public page and demo without signing in.
+  const [entering, setEntering] = useState(
+    () =>
+      !!roomId || !!shortId || !!localStorage.getItem('afterhours.username'),
+  )
+  const auth = useIdentity(entering || !!roomId || !!shortId)
   const { identity, error: authError, loading: authLoading } = auth
   const [username, setUsername] = useState(
     localStorage.getItem('afterhours.username') ?? '',
@@ -431,13 +470,6 @@ function SessionRoutes() {
   useEffect(() => {
     setSharing(false)
   }, [roomId, listening])
-  const backgroundProfile: BackgroundProfile = !roomRoute
-    ? 'landing'
-    : !activeRoom
-      ? 'room'
-      : listening
-        ? 'music'
-        : 'video'
   useEffect(() => {
     if (!identity) return
     const s = connectRoomSocket(identity.token)
@@ -561,7 +593,6 @@ function SessionRoutes() {
   ]
   return (
     <>
-      <AppBackground profile={backgroundProfile} paused={focusMode} />
       <Routes>
         <Route
           path="/r/:code"
@@ -578,6 +609,7 @@ function SessionRoutes() {
           element={
             <LandingPage
               auth={auth}
+              startEntry={() => setEntering(true)}
               socket={socket}
               onToggleSlot={setCatToggleSlot}
               onJoined={(r) => {
@@ -596,16 +628,15 @@ function SessionRoutes() {
               <InvalidInvite />
             ) : (
               <>
-                <Navigation onToggleSlot={setCatToggleSlot} />
                 <main className="container room-page">
-                  <Link to="/" className="back-link">
-                    ← Back to Afterhours
-                  </Link>
                   <section
                     className={`room-card lobby${activeRoom ? ' has-watch-room' : ''}`}
                   >
                     {!activeRoom && (
                       <>
+                        <Link to="/" aria-label="Afterhours home">
+                          <Wordmark />
+                        </Link>
                         <h1>Join the room</h1>
                         <p className="room-id">
                           Room <code>{roomId}</code>
@@ -640,22 +671,29 @@ function SessionRoutes() {
                       </p>
                     ) : activeRoom ? (
                       <>
-                        <div className="lobby-actions">
+                        <header className="lobby-actions">
+                          <Link to="/" aria-label="Afterhours home">
+                            <Wordmark />
+                          </Link>
                           <nav className="media-nav" aria-label="Room media">
                             <Link
                               aria-current={!listening ? 'page' : undefined}
                               to={'/room/' + roomId}
                             >
-                              Watch
+                              <Film size={16} /> Watch
                             </Link>
                             <Link
                               aria-current={listening ? 'page' : undefined}
                               to={'/room/' + roomId + '/music'}
                             >
-                              Music
+                              <Music2 size={16} /> Music
                             </Link>
                           </nav>
-                          <span role="status">
+                          <span
+                            className="connection"
+                            role="status"
+                            data-connected={connected}
+                          >
                             {connected ? 'Connected' : 'Reconnecting…'}
                           </span>
                           <KeycapButton
@@ -670,35 +708,42 @@ function SessionRoutes() {
                               close={() => setSharing(false)}
                             />
                           )}
-                        </div>
+                          <button
+                            className="keycap leave-button"
+                            aria-label="Leave room"
+                            title="Leave room"
+                            disabled={!connected}
+                            onClick={leave}
+                          >
+                            <LogOut size={17} />
+                          </button>
+                        </header>
                         {socket && identity && (
                           <>
-                            {listening && <div ref={setMusicOutlet} />}
+                            <div ref={setMusicOutlet} />
                             <div hidden={listening}>
-                              <LocalPlaybackRoom
-                                roomId={roomId}
-                                userId={identity.userId}
-                                key={roomId}
-                                room={activeRoom}
-                                socket={socket}
-                                active={!listening}
-                                roomActions={roomActions}
-                                onFocusModeChange={setFocusMode}
-                              />
+                              <Suspense
+                                fallback={<p role="status">Loading player…</p>}
+                              >
+                                <LocalPlaybackRoom
+                                  roomId={roomId}
+                                  userId={identity.userId}
+                                  key={roomId}
+                                  room={activeRoom}
+                                  socket={socket}
+                                  active={!listening}
+                                  roomActions={roomActions}
+                                />
+                              </Suspense>
                             </div>
                           </>
                         )}
-                        <button
-                          className="button leave-button"
-                          disabled={!connected}
-                          onClick={leave}
-                        >
-                          Leave room
-                        </button>
                       </>
                     ) : (
                       <>
-                        <Commands actions={[]} />
+                        <div className="join-commands">
+                          <Commands actions={[]} />
+                        </div>
                         {entry.slow && (
                           <p role="status">Waking the room server…</p>
                         )}
@@ -730,6 +775,12 @@ function SessionRoutes() {
                       </p>
                     )}
                   </section>
+                  <footer className="room-foot">
+                    <Link to="/" className="back-link">
+                      ← Back to Afterhours
+                    </Link>
+                    <div ref={setCatToggleSlot} className="cat-toggle-slot" />
+                  </footer>
                 </main>
               </>
             )
@@ -738,16 +789,18 @@ function SessionRoutes() {
         <Route path="*" element={<InvalidInvite />} />
       </Routes>
       {room && socket && identity && (
-        <MusicPlayer
-          key={room.roomId + identity.userId}
-          room={room}
-          socket={socket}
-          userId={identity.userId}
-          outlet={musicOutlet}
-          roomActions={roomActions}
-          compact={!activeRoom || !listening}
-          connected={connected}
-        />
+        <Suspense fallback={null}>
+          <MusicPlayer
+            key={room.roomId + identity.userId}
+            room={room}
+            socket={socket}
+            userId={identity.userId}
+            outlet={musicOutlet}
+            roomActions={roomActions}
+            compact={!activeRoom || !listening}
+            connected={connected}
+          />
+        </Suspense>
       )}
       <RoomCat toggleOutlet={catToggleSlot} />
     </>

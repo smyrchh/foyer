@@ -80,7 +80,7 @@
 .room-panel code,
 .last-room code {
   font:
-    12px/1.5 'IBM Plex Mono',
+    12px/1.5 ui-monospace,
     monospace;
   margin: 0;
   overflow-wrap: anywhere;
@@ -117,7 +117,7 @@
   display: block;
   color: var(--muted);
   font:
-    11px 'IBM Plex Mono',
+    11px ui-monospace,
     monospace;
   margin: 14px 0 6px;
 }
@@ -153,12 +153,18 @@
 .last-room code {
   color: var(--muted);
 }
-.entry-form {
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
+
+.room-panel .full {
+  width: 100%;
 }
-.entry-form input {
-  min-width: 0;
+.room-panel h2 {
+  font-weight: 700;
+}
+.room-panel button {
+  min-height: 38px;
+}
+html:has(.film-window:modal, .room-panel:modal) {
+  overflow: hidden;
 }
 .room-id,
 .participant-list li,
@@ -167,326 +173,192 @@
 .record-info p {
   overflow-wrap: anywhere;
 }
-.lobby-actions {
-  margin: 0;
-  padding: 10px 0;
-  flex-direction: row;
+.room-page {
+  padding-bottom: 22px;
+}
+.room-foot,
+.lobby-actions,
+.media-nav,
+.media-nav a,
+.lobby-actions .connection {
+  display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  gap: 8px;
 }
-.lobby-actions .media-nav {
-  margin-right: auto;
-}
-.lobby-actions > span {
+.room-foot {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  justify-content: space-between;
+  font-size: 13px;
   color: var(--muted);
+}
+.back-link:hover {
+  color: var(--text);
+}
+.lobby-actions {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.lobby-actions .connection {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  margin-right: 10px;
+}
+.lobby-actions .connection:before,
+.readiness-dot {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: var(--accent);
+}
+.lobby-actions [data-connected='true']:before {
+  background: var(--muted);
+}
+.media-nav {
+  gap: 3px;
+  margin-left: clamp(14px, 4vw, 64px);
+}
+.media-nav a {
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 10px 15px;
+  color: var(--muted);
+}
+.media-nav a:hover,
+.media-nav [aria-current] {
+  background: var(--panel-elevated);
+  color: var(--text);
+}
+.media-nav [aria-current] svg {
+  color: var(--accent);
 }
 .lobby-actions .button {
   min-height: 38px;
-  gap: 8px;
-  padding: 8px 13px;
 }
-.watch-heading > div,
-.watch-heading h2,
-.listen-main,
-.media-timeline,
-.mini-player a {
-  min-width: 0;
+.lobby-actions .leave-button:hover {
+  color: var(--danger);
 }
-.watch-heading .watch-subtitle,
-.local-readiness small,
-.participant-list li small,
-.subtitle-heading p,
-.subtitle-privacy,
-.subtitle-appearance {
-  color: var(--muted);
-  font-size: 12px;
+.join-commands {
+  position: absolute;
+  top: 0;
+  right: 12px;
 }
-.sync-summary {
-  background: none;
-  cursor: pointer;
-  border: 0;
-  padding: 8px 0;
-  text-align: left;
+.lobby:not(.has-watch-room),
+.invalid-invite {
+  position: relative;
+  max-width: 400px;
+  margin: 14vh auto;
+  display: grid;
+  gap: 14px;
+  padding: 0 12px;
 }
-.sync-summary:hover .sync-indicator {
+.invalid-invite a {
   color: var(--accent);
 }
-.film-tools {
-  flex-wrap: wrap;
+.room-id {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 10px;
 }
-.film-shell .screen-controls {
-  gap: 3px;
+.lobby h1,
+.invalid-invite h1 {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
 }
-.film-shell .player-controls {
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+.lobby input:not([type]) {
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
 }
-.film-shell .screen-controls button {
-  min-width: 34px;
-  min-height: 38px;
-  padding: 6px;
-}
-.film-shell .volume-control input,
-.listening-room .volume-control input {
-  width: clamp(52px, 7vw, 88px);
-}
-.film-shell .video-stage:not(.is-empty) {
-  min-height: 0;
-}
-.video-stage.is-empty {
-  max-height: none;
-  aspect-ratio: auto;
-  min-height: clamp(260px, 36vw, 480px);
-}
-.film-shell .media-timeline span {
-  white-space: nowrap;
-}
-.film-shell .player-controls input,
-.listening-room input[type='range'] {
-  min-height: 32px;
-}
-.mini-player {
-  width: min(430px, 94vw);
-}
-.mini-player a {
-  flex: 1;
-}
-.mini-player a > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.music-error {
-  width: min(420px, 92vw);
-}
-.music-footer,
-.record-controls {
-  flex-wrap: wrap;
-}
-.listen-main header {
-  flex-wrap: wrap;
-}
-.listening-room .queue button {
-  min-height: 38px;
-}
-.listening-room .queue-title strong,
-.listening-room .queue-title small {
-  max-width: 100%;
-}
-@media (max-width: 900px) {
-  .film-shell .player-controls {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 6px 10px;
-    padding-inline: 10px;
-  }
-  .film-shell .media-timeline {
-    grid-row: 1;
-    grid-column: 1/-1;
-    min-width: 0;
-  }
-  .film-shell .screen-controls {
-    margin-left: auto;
-    flex-wrap: wrap;
-  }
-  .film-shell .viewer-control-note {
-    max-width: 110px;
-    font-size: 10px;
-  }
-}
-@media (max-width: 570px) {
-  .film-shell .player-controls {
-    grid-template-columns: auto 1fr;
-  }
-  .film-shell .screen-controls {
-    grid-column: 1/-1;
-    width: 100%;
-    justify-content: space-between;
-  }
-  .film-shell .volume-control {
-    justify-self: end;
-  }
-  .film-shell .volume-control input {
-    width: min(30vw, 130px);
-  }
-  .film-shell .screen-controls button {
-    width: 40px;
-    min-height: 40px;
-  }
-  .lobby-actions > span {
-    order: 3;
-    flex-basis: 100%;
-  }
-  .media-nav a {
-    padding: 9px 14px;
-  }
-  .room-card.lobby:not(.has-watch-room) {
-    padding: 16px;
-  }
-  .entry-content h1 {
-    font-size: 14vw;
-  }
-  .entry-form {
-    padding: 14px;
-  }
-  .room-page {
-    padding-top: 12px;
-  }
-  .listen-main,
-  .queue {
-    padding: 16px;
-  }
-  .record-controls {
-    gap: 6px;
-  }
-  .subtitle-actions .button,
-  .subtitle-offset button {
-    min-height: 36px;
-    font-size: 11px;
-  }
-  .subtitle-adjustments {
-    align-items: flex-start;
-  }
-  .subtitle-appearance {
-    display: block;
-  }
-}
-@media (max-height: 480px) {
-  .film-shell:is(.cinema, :fullscreen) .player-controls {
-    padding-block: 4px;
-  }
-  .film-shell:is(.cinema, :fullscreen) .video-empty-state {
-    padding: 4px;
-    gap: 4px;
-  }
-}
-
-@media (min-width: 901px) {
-  .room-page:has(.has-watch-room) {
-    padding-top: 10px;
-  }
-  .lobby.has-watch-room {
-    margin-top: 8px;
-    gap: 6px;
-  }
-  .watch-room {
-    gap: 12px;
-  }
-  .watch-heading > div {
-    display: flex;
-    align-items: baseline;
-    gap: 16px;
-    width: 100%;
-  }
-  .watch-heading h2 {
-    max-width: none;
-    margin: 0;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-  }
-  .watch-heading .watch-subtitle {
-    margin: 0 0 0 auto;
-    flex-shrink: 0;
-  }
-  .film-shell:not(.cinema):not(:fullscreen) .video-stage:not(.is-empty) {
-    width: 100%;
-    max-height: max(260px, calc(100dvh - 318px));
-  }
-  .film-shell:not(.cinema):not(:fullscreen) video {
-    position: absolute;
-    inset: 0;
-    max-height: 100%;
-  }
-}
-
-/* Empty stages keep the same viewing tools without reserving transport rows. */
-.film-shell.is-idle .player-controls {
+.media-timeline,
+.volume-control {
   display: flex;
-  justify-content: flex-end;
-}
-.film-shell.is-idle .screen-controls {
-  width: auto;
-  gap: 8px;
-  justify-content: center;
-}
-.film-shell.is-idle .video-empty-state {
-  max-width: min(100%, 32rem);
-  margin: auto;
-}
-.video-empty-state > span:not(.film-mark) {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.participant-list li > span,
-.local-readiness > div,
-.subtitle-heading > div,
-.record-info,
-.queue {
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
-.local-readiness,
-.subtitle-heading p,
-.record-info,
-.decoder-notices {
-  overflow-wrap: anywhere;
+.media-timeline {
+  flex: 1;
+  color: var(--muted);
+  font:
+    12px ui-monospace,
+    monospace;
+  white-space: nowrap;
 }
-.removal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 20px;
+input[type='range'] {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  color: var(--accent);
+  cursor: pointer;
+  touch-action: pan-y;
+  accent-color: currentColor;
 }
-.invalid-invite {
-  max-width: 32ch;
-  margin: auto;
-  text-align: center;
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.invalid-invite a,
-.record-info .button {
-  display: inline-flex;
-  margin-top: 16px;
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  border: none;
 }
-.presence-hint {
-  margin: 6px 0;
+input[type='range']:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px #ffffff18;
+}
+.volume-control {
+  gap: 3px;
+}
+.volume-control input {
+  width: 74px;
+  color: var(--text);
+}
+.sync-indicator {
   color: var(--muted);
   font-size: 13px;
 }
-.music-error {
-  max-height: 35dvh;
-  overflow: auto;
-}
-@media (max-width: 570px) {
-  .film-shell.is-idle .screen-controls {
-    margin-inline: auto;
+@media (max-width: 760px) {
+  .lobby-actions {
+    flex-wrap: wrap;
+    padding: 10px 0;
+    gap: 8px;
+    margin-bottom: 14px;
   }
-  .film-shell .screen-controls button {
-    width: clamp(34px, 10vw, 40px);
+  .media-nav {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
+  .media-nav a {
+    justify-content: center;
+    flex: 1;
+  }
+  .lobby-actions .connection {
+    font-size: 11px;
+    margin-right: 0;
+    gap: 4px;
+  }
+  .lobby-actions .button {
+    padding-inline: 10px;
   }
 }
-.listening-room .record-info .keycap {
-  background: var(--accent);
-  color: var(--bg);
-  gap: 8px;
-}
-.decoder-notices [role='alert'] button,
-.decoder-notices [role='status'] button:not(.button) {
-  min-height: 36px;
-  margin-inline-start: 8px;
-  text-decoration: underline;
-  color: var(--accent);
-}
-.watch-lower-row > * {
-  min-width: 0;
-}
-@media (max-width: 900px) {
-  .watch-heading h2 {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+@media (max-width: 430px) {
+  .lobby-actions .wordmark {
+    font-size: 0;
+    gap: 0;
+  }
+  .lobby-actions .wordmark img {
+    width: 30px;
   }
 }

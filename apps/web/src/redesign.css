@@ -1,475 +1,22 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap');
-
 @property --glow-tl {
   syntax: '<color>';
   inherits: false;
-  initial-value: #24212a;
+  initial-value: #222;
 }
 @property --glow-tr {
   syntax: '<color>';
   inherits: false;
-  initial-value: #1e2521;
+  initial-value: #222;
 }
 @property --glow-bl {
   syntax: '<color>';
   inherits: false;
-  initial-value: #1c1f1d;
+  initial-value: #222;
 }
 @property --glow-br {
   syntax: '<color>';
   inherits: false;
-  initial-value: #26222c;
-}
-
-@theme {
-  --color-background: #141614;
-  --color-surface: #1e221f;
-  --color-surface-violet: #292530;
-  --color-foreground: #e8e7df;
-  --color-sage: #8d9e87;
-  --color-violet: #b497cf;
-  --color-active: #d4e58b;
-}
-
-:root {
-  --bg: #141614;
-  --panel: #1c201d;
-  --panel-elevated: #222725;
-  --panel-soft: #292530;
-  --text: #e8e7df;
-  --muted: #b8bcb2;
-  --dim: #8f948a;
-  --accent: #d4e58b;
-  --accent-soft: #b497cf;
-  --sage: #8d9e87;
-  --focus: #d4e58b;
-  --border: rgba(232, 231, 223, 0.14);
-  --line: rgba(232, 231, 223, 0.14);
-  font-family: Manrope, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-}
-
-body {
-  background: var(--bg);
-  color: var(--text);
-  overflow-x: hidden;
-}
-
-button,
-input,
-select {
-  font-family: inherit;
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
-}
-
-/* Persistent PixelBlast background layer */
-.app-environment {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 14% 82%, rgba(141, 158, 135, 0.08), transparent 52%),
-    radial-gradient(ellipse at 86% 18%, rgba(180, 151, 207, 0.08), transparent 55%),
-    #141614;
-  transition: opacity 420ms ease;
-}
-.app-environment.environment-landing {
-  opacity: 0.94;
-}
-.app-environment.environment-room {
-  opacity: 0.54;
-}
-.app-environment.environment-music {
-  opacity: 0.34;
-}
-.app-environment.environment-video {
-  opacity: 0.22;
-}
-
-/* Landing entry view */
-.entry {
-  position: relative;
-  z-index: 1;
-  min-height: 100svh;
-  padding: 28px 5vw;
-  display: flex;
-  flex-direction: column;
-  background: transparent;
-}
-
-.entry-top,
-.entry-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  color: var(--dim);
-  font:
-    11px/1.4 'IBM Plex Mono',
-    monospace;
-  letter-spacing: 0.06em;
-}
-.entry-top {
-  color: var(--text);
-  font-size: 13px;
-  letter-spacing: -0.02em;
-}
-.entry-foot {
-  margin-top: auto;
-  gap: 20px;
-}
-
-.entry-content {
-  position: relative;
-  z-index: 1;
-  width: min(100%, 540px);
-  margin: auto;
-  padding: 56px 0 76px;
-  text-align: center;
-}
-
-.entry-content h1 {
-  margin: 0 0 40px;
-  font:
-    800 clamp(62px, 10vw, 124px)/0.94 Manrope,
-    sans-serif;
-  letter-spacing: -0.08em;
-}
-.entry-content h1 span {
-  color: var(--accent-soft);
-}
-
-.entry-form {
-  display: grid;
-  gap: 11px;
-  width: min(100%, 380px);
-  margin: auto;
-  text-align: left;
-  padding: 22px;
-  border-radius: 6px;
-  background: rgba(20, 22, 20, 0.82);
-  border: 1px solid var(--border);
-}
-
-.entry-form label {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  margin-top: 4px;
-}
-
-.entry-form input,
-.room-card input {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  color: var(--text);
-  background: #1a1e1c;
-  border: 1px solid rgba(141, 158, 135, 0.32);
-  border-radius: 4px;
-  padding: 11px 12px;
-  font-size: 14px;
-}
-
-.entry-form input::placeholder,
-.room-card input::placeholder {
-  color: #8f948a;
-}
-
-.entry-form .join-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-/* Tactile controls */
-.button,
-.listening-room button.transport,
-.film-shell button.transport,
-.mini-player button.transport {
-  border: 1px solid rgba(232, 231, 223, 0.24);
-  border-radius: 4px;
-  background: var(--accent);
-  color: #191d14;
-  box-shadow: 0 4px 0 #7b8750;
-  min-height: 42px;
-  font-weight: 700;
-  font-size: 12px;
-  transition:
-    transform 140ms ease,
-    box-shadow 140ms ease,
-    background 140ms ease;
-}
-
-.entry-form .full {
-  margin-bottom: 10px;
-  background: var(--accent-soft);
-  color: #1c1822;
-  box-shadow: 0 4px 0 #6e5983;
-}
-.entry-form .full:hover:not(:disabled) {
-  background: #c5abdf;
-  box-shadow: 0 3px 0 #6e5983;
-}
-
-.button:hover:not(:disabled),
-.listening-room button.transport:hover:not(:disabled),
-.film-shell button.transport:hover:not(:disabled),
-.mini-player button.transport:hover:not(:disabled) {
-  background: #e1ee9f;
-  transform: translateY(1px);
-  box-shadow: 0 3px 0 #7b8750;
-}
-
-.button:active:not(:disabled),
-.listening-room button.transport:active:not(:disabled),
-.film-shell button.transport:active:not(:disabled),
-.mini-player button.transport:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 #677243;
-}
-
-.button:disabled {
-  opacity: 0.48;
-  transform: none;
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
-.button-secondary,
-.leave-button {
-  background: #2b302d;
-  color: var(--text);
-  box-shadow: 0 4px 0 #101210;
-}
-.button-secondary:hover:not(:disabled),
-.leave-button:hover:not(:disabled) {
-  background: #373e39;
-  color: var(--text);
-  box-shadow: 0 3px 0 #101210;
-}
-
-.keycap,
-.listening-room button.keycap,
-.film-shell button.keycap,
-.mini-player button.keycap {
-  position: relative;
-  border: 1px solid rgba(232, 231, 223, 0.22);
-  border-radius: 5px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 4px 0 #101410,
-    0 6px 8px rgba(0, 0, 0, 0.35);
-  transition:
-    transform 160ms cubic-bezier(0.2, 1.4, 0.4, 1),
-    box-shadow 160ms ease,
-    background-color 160ms ease;
-}
-
-.keycap:not(.button):not(.transport) {
-  background: #2b302d;
-  color: var(--text);
-  min-width: 40px;
-  min-height: 40px;
-}
-
-.keycap:active:not(:disabled),
-.listening-room button.keycap:active:not(:disabled),
-.film-shell button.keycap:active:not(:disabled),
-.mini-player button.keycap:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 1px 0 #101410;
-}
-
-.keycap:disabled {
-  opacity: 0.48;
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
-/* Header & Room Shell */
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 15;
-  height: 68px;
-  background: rgba(20, 22, 20, 0.88);
-  border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(8px);
-}
-
-.brand-icon {
-  background: var(--panel-elevated);
-  color: var(--accent);
-  border: 1px solid var(--border);
-}
-.brand-period {
-  color: var(--accent-soft);
-}
-
-.room-page {
-  position: relative;
-  z-index: 1;
-  width: min(1320px, calc(100% - 2 * clamp(16px, 3vw, 48px)));
-  padding-top: 22px;
-  padding-bottom: 72px;
-}
-
-.lobby,
-.lobby.has-watch-room {
-  max-width: none;
-  margin: 14px auto;
-}
-.room-card.lobby {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-.room-card.lobby:not(.has-watch-room) {
-  max-width: 480px;
-  margin: 36px auto;
-  padding: 26px;
-  background: rgba(24, 27, 25, 0.92);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.lobby h1 {
-  font-family: Manrope, sans-serif;
-  font-size: 30px;
-  letter-spacing: -0.05em;
-  margin: 4px 0;
-}
-.lobby .eyebrow {
-  display: none;
-}
-.room-id,
-.room-id code {
-  color: var(--muted);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
-}
-.back-link {
-  color: var(--muted);
-  font-size: 12px;
-  transition: color 140ms ease;
-}
-.back-link:hover {
-  color: var(--text);
-}
-
-.lobby-actions {
-  border-color: var(--border);
-}
-.lobby-actions > span {
-  color: var(--sage);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-}
-
-/* Watch / Music Navigation */
-.media-nav {
-  display: inline-flex;
-  gap: 4px;
-  align-self: flex-start;
-  background: #1a1d1b;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 4px;
-}
-.media-nav a {
-  padding: 7px 20px;
-  border-radius: 3px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition:
-    background 150ms ease,
-    color 150ms ease;
-}
-.media-nav a:hover {
-  color: var(--text);
-}
-.media-nav a[aria-current='page'] {
-  background: var(--panel-soft);
-  color: var(--accent);
-  border: 1px solid rgba(212, 229, 139, 0.3);
-}
-
-/* Music Player & Turntable / TiltedCard */
-.listening-room,
-.mini-player,
-.film-shell {
-  --ink: #e8e7df;
-  --muted: #b8bcb2;
-  --line: rgba(232, 231, 223, 0.14);
-}
-
-.room-card .listening-room,
-.listening-room {
-  max-width: 1120px;
-  margin: 14px auto 48px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #191c1a;
-}
-
-.listen-main {
-  background: #191c1a;
-}
-
-.ambient {
-  opacity: 0.24;
-  filter: blur(55px) brightness(0.45) saturate(0.65);
-  transition: background 1.2s ease;
-}
-
-.listen-header-left {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.listen-main header .eyebrow {
-  margin: 0;
-  font-family: 'IBM Plex Mono', monospace;
-  color: var(--sage);
-}
-
-.presentation-toggle {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 4px;
-  background: #131614;
-  border: 1px solid var(--border);
-  gap: 2px;
-}
-.listening-room .presentation-toggle button {
-  padding: 4px 11px;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-}
-.listening-room .presentation-toggle button[aria-pressed='true'] {
-  background: var(--panel-soft);
-  color: var(--accent);
+  initial-value: #222;
 }
 
 /* Mode A: Turntable */
@@ -530,7 +77,7 @@ summary:focus-visible,
     rgba(255, 255, 255, 0.06) 24deg,
     transparent 52deg,
     transparent 185deg,
-    rgba(180, 151, 207, 0.06) 210deg,
+    #ffffff10 210deg,
     transparent 240deg
   );
   pointer-events: none;
@@ -543,7 +90,7 @@ summary:focus-visible,
   aspect-ratio: 1;
   border-radius: 50%;
   overflow: hidden;
-  background: linear-gradient(145deg, #8d9e87, #61705d);
+  background: var(--accent);
   border: 3px solid #cfc9b8;
   display: grid;
   place-items: center;
@@ -618,90 +165,6 @@ summary:focus-visible,
   transform: rotate(15deg);
 }
 
-/* Mode B: Album Artwork (TiltedCard) */
-.artwork-stage {
-  width: min(74%, 310px);
-  aspect-ratio: 1;
-  margin: 26px auto 22px;
-  display: grid;
-  place-items: center;
-}
-.artwork-stage .tilted-card__front {
-  background: #161917;
-}
-.artwork-fallback {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 24px;
-  background:
-    radial-gradient(circle at 25% 25%, rgba(180, 151, 207, 0.16), transparent 55%),
-    radial-gradient(circle at 80% 78%, rgba(141, 158, 135, 0.14), transparent 55%),
-    #1b1f1c;
-  color: var(--muted);
-}
-.artwork-fallback svg {
-  width: 44%;
-  height: 44%;
-  color: var(--accent-soft);
-  opacity: 0.78;
-}
-.artwork-fallback span {
-  font:
-    500 12px/1.3 'IBM Plex Mono',
-    monospace;
-  max-width: 90%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.record-info h2,
-.queue h3 {
-  font-family: Manrope, sans-serif;
-  letter-spacing: -0.03em;
-}
-.record-info h2 {
-  font-size: clamp(22px, 3vw, 32px);
-  font-weight: 700;
-}
-.queue {
-  background: #161917;
-  border-left: 1px solid var(--border);
-}
-.queue li[aria-current='true'] {
-  color: var(--accent);
-}
-.queue-actions button {
-  background: #232824;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-
-.media-timeline input,
-.volume-control input {
-  accent-color: var(--accent);
-}
-
-.listening-room button:not(.queue-title):not(.keycap),
-.film-shell button:not(.button):not(.keycap) {
-  border-radius: 4px;
-}
-.record-controls button[aria-pressed='true'],
-.screen-controls button[aria-pressed='true'] {
-  color: var(--accent);
-}
-
-.mini-player {
-  background: rgba(24, 28, 25, 0.96);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
 /* Video Player & Ambient Surround Gradient */
 .film-stage-frame {
   position: relative;
@@ -710,7 +173,7 @@ summary:focus-visible,
 
 .ambient-video-glow {
   position: absolute;
-  inset: -26px;
+  inset: -10px;
   z-index: -1;
   border-radius: 20px;
   background:
@@ -729,52 +192,6 @@ summary:focus-visible,
   pointer-events: none;
 }
 
-.film-shell {
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  background: #070807;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.film-shell .video-stage {
-  background: #050605;
-}
-.film-shell .video-stage.is-empty {
-  background: radial-gradient(
-    ellipse at 50% 42%,
-    #212523 0%,
-    #141614 54%,
-    #0a0b0a 100%
-  );
-}
-.film-shell .player-controls {
-  background: #171a18;
-  border-top: 1px solid var(--border);
-}
-
-.watch-heading .eyebrow {
-  font-family: 'IBM Plex Mono', monospace;
-  color: var(--sage);
-}
-.local-readiness,
-.subtitle-settings {
-  background: #171a18;
-  border-color: var(--border);
-  border-radius: 5px;
-}
-.secondary-button {
-  background: #242926;
-  color: var(--text);
-  border-color: var(--border);
-  box-shadow: none;
-}
-.secondary-button:hover:not(:disabled) {
-  background: #2f3531;
-  box-shadow: none;
-  transform: none;
-}
-
 /* Living Pixel-Art Tuxedo Cat Companion */
 .cat-toggle {
   background: transparent;
@@ -784,7 +201,7 @@ summary:focus-visible,
   cursor: pointer;
   padding: 6px 10px;
   font:
-    11px 'IBM Plex Mono',
+    11px ui-monospace,
     monospace;
   transition:
     color 140ms ease,
@@ -799,8 +216,8 @@ summary:focus-visible,
   position: fixed;
   top: 0;
   left: 0;
-  width: 92px;
-  height: 92px;
+  width: 68px;
+  height: 68px;
   z-index: 40;
   padding: 0;
   border: 0;
@@ -1040,41 +457,6 @@ summary:focus-visible,
 
 body:has(.film-shell.cinema) .companion {
   display: none;
-}
-
-@media (max-width: 720px) {
-  .entry {
-    padding: 20px;
-  }
-  .entry-content {
-    padding: 44px 0 96px;
-  }
-  .entry-content h1 {
-    font-size: clamp(54px, 14vw, 80px);
-    margin-bottom: 28px;
-  }
-  .entry-form {
-    padding: 18px;
-  }
-  .turntable,
-  .artwork-stage {
-    width: min(78%, 270px);
-  }
-  .queue {
-    border-left: 0;
-    border-top: 1px solid var(--border);
-  }
-  .room-page {
-    width: calc(100% - 32px);
-  }
-  .companion {
-    width: 78px;
-    height: 78px;
-  }
-  .ambient-video-glow {
-    inset: -14px;
-    filter: blur(32px);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

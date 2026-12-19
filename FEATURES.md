@@ -9,7 +9,7 @@
 - Host-authorized synchronized play, pause and seek over Socket.IO with server revisions/timestamps, periodic drift correction, reconnect sync and late-join state.
 - [Local media engine](docs/MEDIA_ENGINE.md) with native playback, incremental remuxing, capability-based WebCodecs conversion, optional AC-3 decoding, local audio switching and embedded Matroska UTF-8 text extraction.
 - Local SRT and WebVTT subtitles with UTF-8 parsing, full-file SHA-256 matching, native video text tracks, per-participant readiness, local skip/enable controls, timing offset and caption-size controls.
-- Responsive Afterhours design system and cinematic landing page, including decorative watch-room preview and mobile navigation.
+- Public landing page with responsive PillNav, a captioned sync demo, turntable preview, matching-file guide and FAQ. The preview shows both participants on one local timeline. Its poster and silent excerpt use [Tokyo train footage by Timo Volz](https://www.pexels.com/video/nighttime-train-movement-in-tokyo-metropolis-35488267/) under the [Pexels license](https://www.pexels.com/license/). Sample dialogue and record artwork are original. Browsing it requires no room or sign-in. New visitors start anonymous authentication when entering a name. Returning visitors with a saved name and guests following an invitation can start their session immediately.
 - npm workspaces for web, server, and contracts.
 - Minimal React/Vite app scaffold with Router dependency and Tailwind Vite integration.
 - Express `/health` endpoint and Socket.IO server initialization with origin configuration.

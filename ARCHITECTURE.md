@@ -4,7 +4,7 @@ This document records the approved architecture and distinguishes implemented be
 
 ## Local visual interactions
 
-The landing hero uses the upstream React Bits PixelBlast JavaScript renderer with a typed React boundary and accompanying license notice. One WebGL canvas handles clouds, cursor trails and ripples; global pointer listeners leave form and companion controls interactive. Reduced-motion changes are observed, and rendering stops while hidden/offscreen. No ASCII canvas is mounted alongside it.
+The public route starts with a static poster. The first play or seek mounts the silent demo video and attaches its local MP4 and captions. Both sample positions follow the same media element. Leaving the viewport pauses playback and leaving the route releases its source. This preview has no room, authentication or synchronization dependencies. The animated background is unmounted across routes. The shared music controller renders the mini-player into the room outlet when watching, keeping the audio element mounted and the video controls unobstructed.
 
 RoomCat owns local pose, gaze and position separately from room playback. Pointer capture and a movement threshold distinguish dragging from petting. Position and enabled state are local preferences. Autonomous walks check interactive element bounds; keyboard arrows provide an alternative to dragging. None of these interactions emit room events.
 

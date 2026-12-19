@@ -13,12 +13,13 @@ export function Visualizer({ analyser }: { analyser: AnalyserNode | null }) {
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     )
       return
+    const ink = getComputedStyle(canvas).color
     const bins = new Uint8Array(analyser.frequencyBinCount)
     let frame = 0
     function draw() {
       analyser!.getByteFrequencyData(bins)
       ctx!.clearRect(0, 0, 192, 36)
-      ctx!.fillStyle = '#d2b9ee'
+      ctx!.fillStyle = ink
       for (let i = 0; i < 32; i++) {
         const h = Math.max(
           1,
@@ -30,7 +31,10 @@ export function Visualizer({ analyser }: { analyser: AnalyserNode | null }) {
       frame = requestAnimationFrame(draw)
     }
     draw()
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      ctx.clearRect(0, 0, 192, 36)
+    }
   }, [analyser])
   return <canvas aria-hidden="true" ref={ref} width="192" height="36" />
 }

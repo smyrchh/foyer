@@ -4,10 +4,14 @@
 
 Run `npm run test:e2e` after `npx playwright install chromium`. See [e2e/README.md](e2e/README.md) for setup, scenarios, CI, fixture boundaries, and the optional dedicated Supabase run. This suite exercises real Chromium decoding and native captions with independent browser contexts and the real Socket.IO backend. Its default Supabase HTTP fixture does not verify PostgreSQL/RLS/lease behavior. The historical verification notes below describe earlier checks; the committed browser suite now makes the core video scenarios repeatable.
 
+## Public landing page
+
+Run `npm run test:e2e -- landing.spec.ts` for the captioned local playback demo, keyboard navigation, reduced motion, viewport widths from 320 to 1440 pixels and pasting an invitation into a second browser context. The demo test checks for auth, database and room traffic in a fresh context. The wider room suite covers compact invitations, rejoining and forgetting a room.
+
 ## Frontend redesign checks
 
 - Check the landing form at desktop and phone widths, including keyboard focus, name validation, create and invite-link joining.
-- PixelBlast replaces the ASCII canvas on the landing page. Confirm changing cloud formations without cursor movement, cursor reveal, and expanding click ripples. Form/cat clicks must not start background ripples. Check reduced motion, hidden tabs, and WebGL-unavailable fallback.
+- Check that the landing preview loads only the poster before play or seek. Toggle CC, seek, replay and scroll offscreen. The two timestamps should agree and playback should pause out of view. Verify the compact player stays clear of subtitle settings and the timeline when switching back to Watch.
 - Drag the cat with mouse and touch, release outside its original bounds, cancel a drag, resize the viewport, and reload. Verify clamped/persisted position, short-click petting versus actual dragging, arrow-key positioning, eye following, variable blinking, and Cat off/on. Autonomous walks must stop before controls.
 - In a room, switch repeatedly between Watch and Music and confirm that the original media elements and playback continue. Check host-only video controls and participant readiness.
 - Try album artwork that is white, black, saturated, highly detailed and absent. Text and controls should remain readable; artwork remains local.

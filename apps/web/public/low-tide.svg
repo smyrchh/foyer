@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <path id="wave" d="M-5 213Q58 171 148 237T320 210T448 250" fill="none" stroke="#e8edaf" stroke-width="2"/>
+    <g id="swell">
+      <use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/>
+      <use href="#wave" y="21"/><use href="#wave" y="28"/>
+    </g>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".8" fill="#193c3e"/></pattern>
+  </defs>
+  <path fill="#aec5a4" d="M0 0h400v400H0z"/>
+  <circle cx="140" cy="204" r="86" fill="#fd925d"/>
+  <path fill="url(#dots)" d="M0 115q100 72 290-15t130 61v200H0z"/>
+  <path fill="#153e40" d="M-5 213Q58 171 148 237T320 210T448 250V400H0z"/>
+  <use href="#swell"/><use href="#swell" y="35"/><use href="#swell" y="70"/><use href="#swell" y="105"/>
+  <use href="#swell" y="140"/><use href="#swell" y="175"/><use href="#swell" y="210"/>
+  <text x="22" y="81" font-family="Arial,sans-serif" font-size="80" font-weight="bold" fill="#153e40" letter-spacing="-5">Low Tide</text>
+</svg>

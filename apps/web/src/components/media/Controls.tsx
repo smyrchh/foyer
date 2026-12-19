@@ -3,6 +3,13 @@ import { useEffect, useState, type RefObject } from 'react'
 import { Play, Pause, Volume2, VolumeX } from 'lucide-react'
 import { KeycapButton } from '../ui/KeycapButton'
 
+export function rangeFill(fraction: number): React.CSSProperties {
+  const percent = Math.min(1, Math.max(0, fraction)) * 100
+  return {
+    background: `linear-gradient(to right,currentColor ${percent}%,var(--rail) ${percent}%) center/100% 4px no-repeat`,
+  }
+}
+
 export function timeLabel(seconds: number) {
   const n = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
   return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0')
@@ -56,6 +63,7 @@ export function MediaTimeline({
         step={0.1}
         disabled={disabled || !duration}
         value={current}
+        style={rangeFill(current / (duration || 1))}
         onPointerDown={(event) => {
           if (event.nativeEvent.isTrusted)
             event.currentTarget.setPointerCapture(event.pointerId)
@@ -134,6 +142,7 @@ export function VolumeControl({
         max={1}
         step={0.01}
         value={muted ? 0 : value}
+        style={rangeFill(muted ? 0 : value)}
         onChange={(e) => {
           const v = e.target.valueAsNumber
           if (element.current) {

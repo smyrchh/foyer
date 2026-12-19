@@ -20,7 +20,7 @@ export type CatPose =
   | 'paw'
   | 'held'
 
-const CAT_SIZE = 92
+const CAT_SIZE = 68
 const EDGE_MARGIN = 8
 const DRAG_THRESHOLD = 6
 const HOLD_PET_MS = 260
@@ -57,7 +57,7 @@ function initialPosition(): Point {
 }
 
 const OBSTACLE_SELECTOR =
-  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue, .listen-main header, .sync-summary, .mini-player, summary, .participant-list, .watch-heading, .decoder-notices, .video-stage, .local-readiness, .room-id, .record-info'
+  'input, select, textarea, button:not([data-cat]), a, video, audio, .player-controls, .record-controls, .media-timeline, .turntable, .tilted-card, .subtitle-settings, .entry-form, .queue, .listen-main header, .sync-summary, .mini-player, summary, .public-page :is(p, h1, h2, h3, .sync-preview, .album-preview, .guide li), .participant-list, .watch-heading, .decoder-notices, .video-stage, .local-readiness, .room-id, .record-info'
 
 function obstacles() {
   return Array.from(document.querySelectorAll(OBSTACLE_SELECTOR), (el) =>
@@ -691,7 +691,7 @@ export default function RoomCat({
             <g className="cat-sleep-z">
               <path
                 d="M23 5h3v1h-1v1h-1v1h2v1h-3V8h1V7h1V6h-2z"
-                fill="#b497cf"
+                fill="#b5b4b1"
               />
             </g>
 
@@ -699,7 +699,7 @@ export default function RoomCat({
             <g className="cat-heart">
               <path
                 d="M23 5h1v1h1V5h1v2h-1v1h-1V7h-1z"
-                fill="#d4e58b"
+                fill="var(--accent)"
               />
             </g>
           </svg>
