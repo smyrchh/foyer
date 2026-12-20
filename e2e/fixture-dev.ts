@@ -12,7 +12,7 @@ const { result } = concurrently(
     command,
     env,
   })),
-  { killOthers: ['success', 'failure'] },
+  { killOthersOn: ['success', 'failure'] },
 )
 await result.catch(() => {
   process.exitCode = 1

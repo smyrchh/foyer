@@ -373,7 +373,11 @@ export default function LocalPlaybackRoom({
       const status = sampleDecoder(video)
       if (status === 'error') return
       const { sameRevision, supersedesSeek, defer } = seekPolicy(
-        previous, next, video.src, status, video.readyState,
+        previous,
+        next,
+        video.src,
+        status,
+        video.readyState,
       )
       if (defer) {
         deferred.current = true
@@ -1898,8 +1902,17 @@ export default function LocalPlaybackRoom({
           onRoomState={onSubtitleRoomState}
         />
       </details>
-      <RoomReadiness room={room} mediaState={mediaState} subtitleState={subtitleState} subtitleStatus={subtitleStatus}
-        localStatus={localStatus} file={file} isHost={isHost} hostChanged={hostChanged} connected={socket.connected} />
+      <RoomReadiness
+        room={room}
+        mediaState={mediaState}
+        subtitleState={subtitleState}
+        subtitleStatus={subtitleStatus}
+        localStatus={localStatus}
+        file={file}
+        isHost={isHost}
+        hostChanged={hostChanged}
+        connected={socket.connected}
+      />
       {dragging && (
         <div className="drop-hint">Drop your video to select it</div>
       )}
