@@ -33,11 +33,11 @@ const questions = [
   ],
   [
     'Do we need the same file?',
-    'Yes. Each person selects a matching copy on their own device. Two versions of the same movie can have different cuts or timing, so use copies of the same file.',
+    'Yes. Two versions of the same movie can have different cuts or timing. Choose a matching file or request a copy in the room and wait for the transfer to finish.',
   ],
   [
     'Are my videos uploaded anywhere?',
-    'No. Each browser reads its own copy, even when it needs to convert a track.',
+    'Afterhours never uploads videos to an application server. If you choose to share one, WebRTC sends the file to the participant who accepts it. A relay may carry the encrypted data.',
   ],
   [
     'Which video and audio formats work?',
@@ -100,11 +100,12 @@ function Questions() {
   return (
     <section className="public-width questions" id="faq">
       <div id="about">
-        <h2>Your files stay on your device.</h2>
+        <h2>You choose what to share.</h2>
         <p>
           Your browser plays the video, music and subtitles locally. Afterhours
           uses an internet connection to share playback timing, display names
           and file details, including a fingerprint to check for a match.
+          Sending a file requires a separate offer and acceptance.
         </p>
         <a
           className="section-link"

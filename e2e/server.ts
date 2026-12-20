@@ -1,6 +1,8 @@
 // Test-only supervisor: never imported by the production server.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:http'
+import { localStun } from './stun.js'
+const stun = localStun()
 let child: ChildProcess
 const start = () => {
   child = spawn(
@@ -44,5 +46,6 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () => {
     child.kill('SIGTERM')
     control.close()
+    stun.close()
     process.exit()
   })

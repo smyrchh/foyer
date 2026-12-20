@@ -57,3 +57,7 @@ A separate Chromium check loaded production-built JavaScript chunks locally, tim
 The six-minute H.264 fixture played to completion at 8× with no waiting events after playback began. Its buffered span peaked at 48 seconds, with the final range starting at 320 seconds. Main-page JS heap samples ranged from 9 to 12 MiB. Device memory and high-bitrate playback still need separate hardware profiling.
 
 An additional one-off check used a 57 MiB, 160×90, 3 fps H.264/AAC Matroska test pattern lasting 7,200 seconds. Against the built remux worker, 20 pairs of seeks 10 ms apart reached their final target with readyState ≥ 2 in 62–64 ms per pair (25 ms polling). Sampled buffered spans stayed below 30 seconds. This tested widely separated timestamps and generation cancellation, not two hours of continuous playback.
+
+## Verified transfers and future inputs
+
+The transfer drawer can supply a completed, verified original to the same local selection handler. All preparation paths above remain local. Partial files are never attached to the video. The [range-driven input proposal](TRANSFERS.md#next-milestone--range-driven-playback) covers future Mediabunny CustomSource reads, keyframes, indexes and seek cancellation.

@@ -1,3 +1,4 @@
+import { MediaTransfer } from '../transfers/integration'
 import {
   useCallback,
   useEffect,
@@ -41,7 +42,13 @@ import {
   TransportControls,
   VolumeControl,
 } from '../../components/media/Controls'
-import { createFileMetadata, mediaMatches, mismatchReason, supportedVideoMime } from './media'
+import {
+  createFileMetadata,
+  fingerprintFile,
+  mediaMatches,
+  mismatchReason,
+  supportedVideoMime,
+} from './media'
 import {
   decoderCorrection,
   estimateServerOffset,
@@ -1191,6 +1198,27 @@ export default function LocalPlaybackRoom({
   const currentMedia = mediaState?.media ?? null
   const localIsReady =
     localStatus === 'ready' && !!currentMedia && localMetadata !== null
+  const videoTransfer = currentMedia && (
+    <MediaTransfer
+      asset={{
+        key: currentMedia.mediaId,
+        kind: 'video',
+        title: currentMedia.filename,
+        file: localIsReady && file ? file : undefined,
+        open: async (received) => {
+          if (
+            currentMedia.sizeBytes !== received.size ||
+            currentMedia.fingerprint !== (await fingerprintFile(received))
+          ) {
+            setError('The received video does not match this room.')
+            return
+          }
+          if (currentMedia.mediaId === mediaStateRef.current?.media?.mediaId)
+            await chooseFile(received)
+        },
+      }}
+    />
+  )
   const readyToControl = isHost && localIsReady && socket.connected && !removing
   const duration =
     localMetadata?.durationSeconds ?? currentMedia?.durationSeconds ?? 0
@@ -1515,6 +1543,7 @@ export default function LocalPlaybackRoom({
                     <Upload size={15} />
                     {isHost ? 'Choose a video' : 'Choose your copy'}
                   </button>
+                  {videoTransfer}
                 </div>
               )}
               {objectUrl &&
@@ -1862,6 +1891,7 @@ export default function LocalPlaybackRoom({
           onSelect={(id) => void chooseFile(file, true, id)}
         />
       )}
+      {objectUrl && videoTransfer}
       <details
         className="caption-settings"
         hidden={!currentMedia || !localIsReady}

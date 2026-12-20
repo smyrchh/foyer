@@ -27,3 +27,11 @@ enable Anonymous Sign-ins. The server-side secret must remain private. Room
 tables use RLS and privileged room RPC operations run only through the trusted
 server role. Production deployment setup and migration review are documented
 in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Local peer transfers
+
+Use the repository Node version, run `npm ci` and start both apps as above with all current migrations applied. No migration is added for transfers. Open two independent authenticated profiles on localhost. A normal tab and another tab in the same profile usually share an identity. Use HTTPS on different devices. Select the transfer arrows beside Invite, choose a recipient, send a file and accept it in the second profile.
+
+The default app has no external ICE service. Configure STUN for tests across networks and optional TURN for restrictive NATs as described in [deployment](docs/DEPLOYMENT.md). Restart Node after changing those server settings. Web limits are build inputs. Keep TURN secrets out of web environment files. Use [the local test suite](TESTING.md) for a disposable loopback STUN setup.
+
+The web workspace declares the already locked @noble/hashes and Zod packages directly. Run `npm run build --workspace @afterhours/contracts` after changing shared signaling types. See [transfer internals](docs/TRANSFERS.md) before changing the protocol, storage version or verification ordering.

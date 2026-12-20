@@ -1,4 +1,13 @@
 import type {
+  LeaseGrant,
+  TransferLease,
+  TransferPeer,
+  TransferSignal,
+  PrivateSignal,
+  IceConfig,
+} from './transfers.js'
+export * from './transfers.js'
+import type {
   MusicCommand,
   MusicState,
   musicReadySchema,
@@ -165,6 +174,18 @@ export type FeatureAck<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: string; message: string } }
 export interface ClientToServerEvents {
+  'transfer:lease': (
+    input: TransferLease,
+    ack: (result: FeatureAck<LeaseGrant>) => void,
+  ) => void
+  'transfer:ice': (
+    input: TransferLease,
+    ack: (result: FeatureAck<IceConfig>) => void,
+  ) => void
+  'transfer:signal': (
+    input: TransferSignal,
+    ack: (result: FeatureAck<null>) => void,
+  ) => void
   'music:command': (
     input: MusicCommand,
     ack: (result: FeatureAck<null>) => void,
@@ -223,6 +244,8 @@ export interface ClientToServerEvents {
   ) => void
 }
 export interface ServerToClientEvents {
+  'transfer:signal': (message: PrivateSignal) => void
+  'transfer:peer': (message: TransferPeer & { roomId: string }) => void
   'music:state': (state: MusicState) => void
   'room:created': (room: RoomSnapshot) => void
   'room:joined': (room: RoomSnapshot) => void

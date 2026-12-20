@@ -56,6 +56,10 @@ export default defineConfig({
       env: {
         NODE_ENV: 'test',
         PORT: '4311',
+        STUN_URLS: process.env.E2E_STUN_URLS ?? 'stun:127.0.0.1:4313',
+        TURN_URLS: process.env.E2E_TURN_URLS || '',
+        TURN_SECRET: process.env.E2E_TURN_SECRET || '',
+        TURN_RELAY_ONLY: process.env.E2E_TURN_RELAY_ONLY || 'false',
         WEB_ORIGIN: 'http://127.0.0.1:4173',
         SUPABASE_URL: supabaseUrl,
         SUPABASE_SECRET_KEY: live

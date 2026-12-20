@@ -26,6 +26,12 @@ const rooms = new Map<string, RoomSnapshot>()
 app.get('/health', (_req, res) => {
   res.json({ fixture: true })
 })
+app.post('/test/expire', (req, res) => {
+  const room = rooms.get(req.body.roomId)
+  if (!room) return void res.sendStatus(404)
+  room.status = 'expired'
+  res.sendStatus(204)
+})
 app.post('/auth/v1/signup', (_req, res) => {
   const user = {
     id: randomUUID(),
@@ -82,6 +88,10 @@ app.post('/rest/v1/rpc/:operation', (req, res) => {
   const room = rooms.get(roomId)
   if (!room) {
     fail('ROOM_NOT_FOUND')
+    return
+  }
+  if (room.status === 'expired' && operation !== 'get_room_snapshot') {
+    fail('ROOM_EXPIRED')
     return
   }
   const member = room.participants.find((p) => p.userId === userId)

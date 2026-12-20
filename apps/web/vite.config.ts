@@ -53,7 +53,12 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: { include: ['mediabunny', '@mediabunny/ac3'] },
     worker: { format: 'es' },
     resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
-    server: { port: 5173, strictPort: true },
+    server: {
+      port: 5173,
+      strictPort: true,
+      // Test pages must only reload through the browser scenario itself.
+      ...(mode === 'e2e' ? { hmr: false, watch: null } : {}),
+    },
     build: { outDir: 'dist', emptyOutDir: true },
   }
 })

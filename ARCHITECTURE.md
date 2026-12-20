@@ -174,3 +174,16 @@ Queue entries have distinct IDs even when they reference the same file. Local ma
 `playback_snapshots` stores a versioned JSON snapshot for each open room. The Render server serializes operations per room, reloads the current database version, applies the existing playback/subtitle state stores, then saves accepted host changes with compare-and-swap. A database rejection rolls back the in-memory operation before any success broadcast. Playback commands and media/subtitle selection are checkpointed immediately; while playing, sync requests checkpoint projected position at most once per 30 seconds. Browser sync still runs every five seconds for drift correction. Server timestamps project playing position across downtime, while ready reports, presence, files, paths, subtitle cue contents and Blob URLs remain transient. Expired rooms are rejected by both recovery RPCs; snapshot rows cascade when room rows are deleted.
 
 The room matches the original file by size, MIME, duration and SHA-256 of the size and first/last 64 KiB samples. A local audio switch, remux or transcode changes the playback source only. Peers can use different browser pipelines and audio languages for the same room media ID. See [local media engine](docs/MEDIA_ENGINE.md) for supported tracks, memory limits, source lifetime and verification.
+
+## Private file transfer
+
+[ADR 0007](docs/decisions/0007-peer-file-transfers.md) adds a browser-to-browser data plane for explicitly offered local files. Socket.IO remains the only authority for room commands, authorization and peer signaling. No transfer byte or progress field is added to a room snapshot. The server uses the existing Supabase identity and membership checks. Transfer state, OPFS and IndexedDB are local to each participant.
+
+| Socket.IO event | Purpose |
+| --- | --- |
+| `transfer:lease` | Authenticate a room-bound page session and return other eligible member sessions |
+| `transfer:peer` | Notify an existing eligible participant of a new session |
+| `transfer:ice` | Return server-configured STUN and short-lived TURN credentials to the requesting lease |
+| `transfer:signal` | Forward one validated, sequenced request, availability list, offer, decision, transfer control, SDP or candidate to the intended peer |
+
+The room provider surrounds both routes and the existing music controller. It owns transfer lifecycle across view changes and socket replacement. Media components register their matching selections and explicit open actions through a small catalog. Transferring never edits the host, queue or playback clock. The [protocol and recovery reference](docs/TRANSFERS.md) describes disk ordering, retry policy, quotas and future range-driven preparation.

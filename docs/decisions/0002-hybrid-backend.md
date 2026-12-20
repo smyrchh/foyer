@@ -24,3 +24,7 @@ Use Supabase Anonymous Auth and PostgreSQL as managed services. Use a Node.js/Ty
 
 ## Conditions for reconsidering
 Reconsider if operational evidence shows the Socket.IO service is disproportionate or cannot meet reliability/cost needs, or if product requirements change the need for server-authoritative commands. Any change to realtime authority requires a new decision and security review.
+
+## Related decision
+
+[ADR 0007](0007-peer-file-transfers.md) uses the existing authenticated Socket.IO server to authorize and route peer signaling. Browser WebRTC carries file content independently of the server's playback commands.

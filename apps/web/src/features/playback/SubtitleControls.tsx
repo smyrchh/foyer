@@ -1,3 +1,4 @@
+import { MediaTransfer } from '../transfers/integration'
 import {
   useImperativeHandle,
   useCallback,
@@ -73,6 +74,7 @@ export default function SubtitleControls({
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const preparedRef = useRef<Prepared | null>(null)
   const [trackUrl, setTrackUrl] = useState<string | null>(null)
+  const [sharingFile, setSharingFile] = useState<File>()
   const [localStatus, setLocalStatus] = useState<SubtitleStatus>('skipped')
   const [offsetSeconds, setOffsetSeconds] = useState(0)
   const [enabled, setEnabled] = useState(true)
@@ -185,6 +187,7 @@ export default function SubtitleControls({
         if (!track) {
           preparedRef.current = null
           setPrepared(null)
+          setSharingFile(undefined)
           reportKey.current = ''
           setLocalStatus('skipped')
           onStatus('skipped')
@@ -244,6 +247,7 @@ export default function SubtitleControls({
     previousMediaId.current = mediaId
     preparedRef.current = null
     setPrepared(null)
+    setSharingFile(undefined)
     setLocalStatus('skipped')
     onStatus('skipped')
     reportKey.current = ''
@@ -405,7 +409,7 @@ export default function SubtitleControls({
     }
   }
 
-  async function chooseFile(file?: File) {
+  async function chooseFile(file?: File, matching?: SubtitleMetadata) {
     if (!file) return
     onError('')
     setBusy(true)
@@ -414,10 +418,12 @@ export default function SubtitleControls({
     try {
       const value = await prepareSubtitleFile(file)
       if(!mounted.current || previousMediaId.current!==mediaId) return
+      if (matching && roomStateRef.current?.subtitle?.subtitleId !== matching.subtitleId) return
       reportKey.current=''
       preparedRef.current = value
       setPrepared(value)
-      if (isHost) {
+      setSharingFile(file)
+      if (isHost && !matching) {
         await publishSubtitle(value)
         return
       }
@@ -476,6 +482,17 @@ export default function SubtitleControls({
       aria-label="Subtitle settings"
       style={style}
     >
+      {track && (
+        <MediaTransfer
+          asset={{
+            key: track.subtitleId,
+            kind: 'subtitle',
+            title: track.filename,
+            file: localStatus === 'ready' ? sharingFile : undefined,
+            open: (received) => chooseFile(received, track),
+          }}
+        />
+      )}
       <div className="subtitle-heading">
         <div>
           <h3>
@@ -650,8 +667,8 @@ export default function SubtitleControls({
         {localStatus === 'mismatch' ? 'Subtitle files differ. Choose the same track or SRT/VTT as the host.'
           : track && !trackUrl && localStatus === 'waiting' ? 'Choose the matching track on this device or skip subtitles.'
           : track
-          ? 'Subtitle files stay on each device.'
-          : embedded && !embedded.tracks.length ? 'No embedded tracks. Choose a local SRT or WebVTT file.' : 'SRT and WebVTT supported. Subtitle files stay on each device.'}
+          ? 'Share subtitle files only with trusted participants.'
+          : embedded && !embedded.tracks.length ? 'No embedded tracks. Choose a local SRT or WebVTT file.' : 'SRT and WebVTT supported. Share subtitle files only with trusted participants.'}
       </p>
     </section>
   )
