@@ -1,5 +1,9 @@
 # Development
 
+[Fresh checkout setup](docs/development/setup.md) · [Verification matrix](docs/development/testing.md)
+
+For a disposable room without credentials use `npm ci` and `npm run dev:fixture`. Open http://127.0.0.1:4173 in two separate profiles. For full development with Supabase follow the steps below.
+
 Use Node.js `22.23.4` from `.node-version` with npm 10 or 11. Install the root
 workspace once with `npm ci`; keep the root `package-lock.json` authoritative.
 Copy `apps/web/.env.example` to `apps/web/.env.local` and

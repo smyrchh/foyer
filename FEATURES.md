@@ -1,5 +1,7 @@
 # Features
 
+[Two-browser demonstration](docs/demo.md) · [Compatibility](docs/MEDIA_ENGINE.md) · [Recovery](docs/architecture/p2p-transfer.md)
+
 ## Implemented
 
 - Supabase anonymous-auth session restoration/creation in the frontend, plus JWT verification middleware on Socket.IO connections.
@@ -11,12 +13,12 @@
 - Local SRT and WebVTT subtitles with UTF-8 parsing, full-file SHA-256 matching, native video text tracks, per-participant readiness, local skip/enable controls, timing offset and caption-size controls.
 - Public landing page with responsive PillNav, a captioned sync demo, turntable preview, matching-file guide and FAQ. The preview shows both participants on one local timeline. Its poster and silent excerpt use [Tokyo train footage by Timo Volz](https://www.pexels.com/video/nighttime-train-movement-in-tokyo-metropolis-35488267/) under the [Pexels license](https://www.pexels.com/license/). Sample dialogue and record artwork are original. Browsing it requires no room or sign-in. New visitors start anonymous authentication when entering a name. Returning visitors with a saved name and guests following an invitation can start their session immediately.
 - npm workspaces for web, server, and contracts.
-- Minimal React/Vite app scaffold with Router dependency and Tailwind Vite integration.
+- Compact invite codes and links, keyboard entry, last-room shortcut and a shared participant panel.
 - Express `/health` endpoint and Socket.IO server initialization with origin configuration.
 - Shared Zod room ID and username validation primitives.
-- Vitest workspace configuration and initial contract/server tests.
+- Vitest workspaces and Playwright tests with real decoders, room sockets and data channels.
 
-## Planned
+## Future ideas
 
 - YouTube playback.
 - Ephemeral room chat.
@@ -40,7 +42,7 @@
 - Use the command icon or Cmd/Ctrl+K to search actions for the current activity. Use ↑/↓ and Enter to run a command. Press ? for available shortcuts. Text fields, sliders and select menus retain their native keys.
 - Invite lets members copy a room ID or a compact invitation and use the device share sheet where available. Both `/room/<uuid>` and `/r/<base64url>` carry the full private room identifier. Treat either as private. Compact URLs require a frontend with this route.
 - The landing page remembers the last successful room ID on this device. Rejoining always checks the existing server membership, capacity and expiry rules. Forget removes the saved invitation and refresh marker. Leaving the last seat closes the room. Reselect the original video and subtitle files after a reload.
-- Sync insights compares this decoder to the projected room position. Sync now requests a fresh snapshot for this browser. It cannot change host playback. If decoding stalls, reload the local video, or try a local remux when playing native MKV.
+- Sync insights shows the decoder relative to the projected position and the latest estimated network round trip. Sync now requests a fresh snapshot for this browser. It cannot change host playback. If decoding stalls, reload the local video, or try a local remux when playing native MKV.
 
 ## Empty rooms and removing video
 

@@ -1,23 +1,23 @@
 # Afterhours Architecture
 
-This document records the approved architecture and distinguishes implemented behavior from remaining plans.
+Start with the [system diagram](docs/architecture/overview.md) or the [engineering index](docs/README.md). This reference covers the live state model and socket contracts.
 
 ## Local visual interactions
 
-The public route starts with a static poster. The first play or seek mounts the silent demo video and attaches its local MP4 and captions. Both sample positions follow the same media element. Leaving the viewport pauses playback and leaving the route releases its source. This preview has no room, authentication or synchronization dependencies. The animated background is unmounted across routes. The shared music controller renders the mini-player into the room outlet when watching, keeping the audio element mounted and the video controls unobstructed.
+The public route starts with a static poster. The first play or seek mounts the silent demo video and attaches its local MP4 and captions. Both sample positions follow the same media element. Leaving the viewport pauses playback and leaving the route releases its source. This preview has no room, authentication or synchronization dependencies. The entry screen lazily mounts PixelBlast with a static CSS fallback. Joining a room removes the effect. The shared music controller renders the mini-player into the room outlet when watching, keeping the audio element mounted and the video controls unobstructed.
 
 RoomCat owns local pose, gaze and position separately from room playback. Pointer capture and a movement threshold distinguish dragging from petting. Position and enabled state are local preferences. Autonomous walks check interactive element bounds; keyboard arrows provide an alternative to dragging. None of these interactions emit room events.
 
-## Current implementation status (Phase 1)
+## Current scope
 
-Anonymous authentication, room management, the first Supabase migration, Socket.IO presence, a lobby, local MP4/WebM/MKV synchronization and local SRT/WebVTT subtitles are implemented. Room metadata and media playback recovery snapshots are stored in Supabase. The room snapshot migration is applied locally and the production schema is unchanged. Automated parser, remux, recovery, state-store and Socket.IO tests exist; two isolated Chrome contexts have exercised MKV remuxing, synchronized playback, captions and recovery after a hard backend restart.
+Rooms support up to three anonymous participants. They can synchronize video, match captions, share a listening queue and transfer original files by consent. PostgreSQL stores room leases and versioned video recovery snapshots. Browser-side workers handle delivery and local media preparation. Playback of a partially transferred file remains future work.
 
 ## Approved technology
 
 ### Frontend
 
 - React and TypeScript, built with Vite.
-- Tailwind CSS and shadcn/ui for styling and accessible UI primitives.
+- Tailwind CSS, feature styles and local React components for styling and accessible UI primitives.
 - React Router for client-side routes.
 
 ### Backend
@@ -50,7 +50,6 @@ Anonymous authentication, room management, the first Supabase migration, Socket.
 | Live connections and presence            | Socket.IO server          | Tracks connected sockets and online participants. Presence is live connection state, not durable identity or room metadata.                                                                |
 | Host authorization and accepted commands | Node.js server            | Verifies permissions and validates commands before changing canonical state.                                                                                                               |
 | Canonical live playback state            | Node.js process           | Holds the authoritative in-memory state while the process is running and assigns revisions/server timestamps to accepted changes.                                                          |
-| Chat                                     | Socket.IO server          | Initial chat is ephemeral; durable chat history is outside this architecture's initial scope.                                                                                              |
 | Local media                              | Each participant's device | Files are selected and played locally; media files are not uploaded to the server or Supabase.                                                                                             |
 
 ## State model and lifecycle
@@ -66,7 +65,7 @@ Keep three representations distinct:
 Current lifecycle behavior:
 
 - **Participant disconnects:** A 20-second database membership grace applies; the server removes that user's media readiness when their last Socket.IO connection drops. A returning client re-joins and re-reports readiness if its local `File` object still exists.
-- **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. Playback metadata and position survive. Readiness and local file handles do not; the host must reselect/match the original local file before issuing playback commands.
+- **Host disconnects:** Existing room lifecycle grace and host transfer behavior remain authoritative. Playback metadata and position survive. A surviving browser can re-report readiness. After refresh the host needs a matching original.
 - **Backend restarts:** Room and playback metadata recover from PostgreSQL. Playing position is projected from its server timestamp. Clients retain local file/blob URLs across a process restart while the page remains open; after a page refresh, each participant reselects the original local file and reports readiness. Old-process commands are rejected by server-session identity.
 - **Subtitle lifecycle:** The host-selected subtitle metadata and revision are in the recovery snapshot; per-user readiness, cue text, files, and local URLs remain in each browser. Replacing media clears the room subtitle. After a browser refresh, participants select their local subtitle files again.
 - **Late participant joins:** After joining, the client requests `playback:sync`; the server returns media metadata/readiness and the canonical playback state. The late participant must choose and match a local copy before playback is applied.
@@ -77,12 +76,12 @@ Rooms expire after 12 hours. Recovery RPCs reject expired or closed rooms. The s
 ## Security model
 
 - Clients authenticate through Supabase Anonymous Auth. Socket.IO connection credentials carry a Supabase JWT.
-- The Socket.IO server validates the JWT signature, issuer, audience, expiry, and relevant claims against trusted Supabase configuration. Exact library/configuration is an implementation decision.
+- Socket.IO middleware calls Supabase Auth getUser with the supplied token and uses the verified user ID.
 - Identity is derived from validated JWT claims. Client-provided user IDs, usernames, host flags, timestamps, and authorization assertions are not trusted.
 - The Node.js server checks room membership and host authorization for every protected command. Hiding a control in the UI is not authorization.
 - Room invites are private bearer credentials. Room identifiers are random UUIDs, never sequential. Whether a distinct revocable invite token supplements the UUID is unresolved.
 - The server enforces the three-person limit atomically; client participant counts and presence alone are insufficient.
-- Apply rate limits to connection attempts, joins, commands, and chat. Exact limits, windows, storage, and provider-specific implementation remain unresolved.
+- Room and playback operations have per-user rolling limits. Transfer events have separate budgets. See [security boundaries](docs/architecture/security.md).
 - Validate all inbound payloads with shared Zod schemas; reject malformed, oversized, stale, or unauthorized commands. Limits and error codes need to be specified with the event contract implementation.
 - Store secrets in backend hosting environment configuration and Supabase secret management. Never commit credentials, expose server secrets to Vite/browser code, or log JWTs and invite credentials.
 - PostgreSQL access should be restricted through RLS and explicit policies for exposed tables. Server-side database access uses least privilege. Supabase service-role credentials bypass RLS and must be treated as privileged secrets, used only in trusted server environments if their use is approved and required. Never place them in frontend code.
@@ -153,7 +152,7 @@ npm workspaces provide one repository-level dependency graph, consistent scripts
 - Snapshot retention and recovery behavior after an expired room; recovery RPCs currently reject expired rooms.
 - Room cleanup scheduling for records that expire without another room operation.
 - Exact invitation-token model and revocation behavior.
-- Rate-limit values and enforcement storage.
+- Coordinating request budgets if the service gains multiple replicas.
 - Protocol versioning and command idempotency across duplicate user clicks.
 - Whether durable room settings beyond minimal metadata are needed.
 - The Render service-role credential is required for the server-only recovery RPCs; it is never exposed to clients.

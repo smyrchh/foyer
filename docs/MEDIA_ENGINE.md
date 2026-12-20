@@ -40,23 +40,7 @@ Only the original media descriptor, subtitle descriptor, readiness and room comm
 
 See [testing](../TESTING.md) for the local suite and the manual watch-room procedure. Performance logs from e2e/engine.spec.ts report inspection time, time until playback starts, initial buffer fill rate, decoded audio frequency, paused seek latency and buffered spans. The CDP sample covers main page JavaScript heap only. It excludes worker heaps, native decoder memory, GPU allocations and browser caches.
 
-### Local measurements, 16 December 2026
-
-Chromium 159.0.8154.6, Node 22.23.4, local Docker Supabase. One complete Playwright run passed all 39 scenarios in 4.1 minutes, including four database scenarios. All 74 Vitest cases passed. The 75-second tracks.mkv is a small synthetic 128×72 clip at 5 fps. Numbers on that fixture are regression baselines only.
-
-| Metric | H.264 + AAC copy | H.264 copy + AC-3 to AAC |
-| --- | ---: | ---: |
-| Inspection | 92 ms | 99 ms |
-| Start to play promise resolution | 207 ms | 283 ms |
-| Initial media seconds buffered per wall second, including startup | 100 | 63 |
-| Four out-of-range seeks until decoder ready | 72–95 ms | 200–231 ms |
-| Dominant frequency (expected 440 / 880 Hz) | 431 Hz | 883 Hz |
-
-A separate Chromium check loaded production-built JavaScript chunks locally, timed the first requestVideoFrameCallback after beginning preparation and sought to 59 s. The first frames arrived after 153 ms and 112 ms respectively. This was a sequential warm-cache check with locally served modules, so it cannot establish which strategy starts faster on a cold network.
-
-The six-minute H.264 fixture played to completion at 8× with no waiting events after playback began. Its buffered span peaked at 48 seconds, with the final range starting at 320 seconds. Main-page JS heap samples ranged from 9 to 12 MiB. Device memory and high-bitrate playback still need separate hardware profiling.
-
-An additional one-off check used a 57 MiB, 160×90, 3 fps H.264/AAC Matroska test pattern lasting 7,200 seconds. Against the built remux worker, 20 pairs of seeks 10 ms apart reached their final target with readyState ≥ 2 in 62–64 ms per pair (25 ms polling). Sampled buffered spans stayed below 30 seconds. This tested widely separated timestamps and generation cancellation, not two hours of continuous playback.
+See [measurement methods and limitations](development/measurements.md).
 
 ## Verified transfers and future inputs
 

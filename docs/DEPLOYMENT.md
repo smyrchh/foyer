@@ -1,5 +1,9 @@
 # Production deployment
 
+[Topology and release checks](deployment/overview.md) · [Trust boundaries](architecture/security.md)
+
+Use `npm run verify` with the default local fixture before release. The placeholder build is only for validation. Run the configured provider builds with real public environment values for publication.
+
 This repository uses Cloudflare Pages for the React/Vite frontend, a Render
 Node.js Web Service for Express and Socket.IO, Supabase for anonymous identity
 and PostgreSQL, and GitHub for source control and CI. This guide prepares the
@@ -20,7 +24,7 @@ Render and is never prefixed with `VITE_`. PostgreSQL stores room metadata, memb
 
 ## Applying playback recovery migrations
 
-The new playback recovery migrations must be applied to the intended Supabase project before deploying the matching backend. Apply them through the normal Supabase migration workflow (`supabase db push`) after reviewing the SQL and target project. They create an RLS protected snapshot table and server-only RPCs. No production database changes were made during this implementation. Do not call the RPCs from the frontend; the Render service role is the only intended caller.
+Check that the target project has the [complete migration history](../supabase/migrations) before deploying the matching backend. The snapshot table uses RLS and server-only RPCs. The Render service role is the intended caller. This overhaul does not add a migration. Handle any missing schema changes separately after reviewing the target and SQL.
 
 ## Runtime and workspace commands
 

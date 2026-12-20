@@ -1,8 +1,10 @@
 # Testing
 
+[Test matrix](docs/development/testing.md) · [Current measurements](docs/development/measurements.md) · [Capture workflow](docs/demo.md)
+
 ## Automated browser foundation
 
-Run `npm run test:e2e` after `npx playwright install chromium`. See [e2e/README.md](e2e/README.md) for setup, scenarios, CI, fixture boundaries, and the optional dedicated Supabase run. This suite exercises real Chromium decoding and native captions with independent browser contexts and the real Socket.IO backend. Its default Supabase HTTP fixture does not verify PostgreSQL/RLS/lease behavior. The historical verification notes below describe earlier checks; the committed browser suite now makes the core video scenarios repeatable.
+Run `npm run test:e2e` after `npx playwright install chromium`. See [e2e/README.md](e2e/README.md) for setup, scenarios, CI, fixture boundaries, and the optional dedicated Supabase run. This suite exercises real Chromium decoding and native captions with independent browser contexts and the real Socket.IO backend. Its default Supabase HTTP fixture does not verify PostgreSQL/RLS/lease behavior.
 
 ## Public landing page
 
@@ -17,7 +19,7 @@ Run `npm run test:e2e -- landing.spec.ts` for the captioned local playback demo,
 - Try album artwork that is white, black, saturated, highly detailed and absent. Text and controls should remain readable; artwork remains local.
 - Try the optional ambient video light with bright, dark and quickly changing scenes. It must stay outside the picture and leave subtitles readable; turn it off to compare.
 - Check the cat toggle, reduced-motion setting, fullscreen and background-tab behavior. No decorative control should cover the player or the room-entry fields.
-- Use two browser sessions with matching local audio, video and subtitle files to verify synchronization, seeking, reconnection and explicit room exit. Automated tests do not establish real browser playback synchronization.
+- Use two browser sessions with matching local audio, video and subtitle files to verify synchronization, seeking, reconnection and explicit room exit. Chromium tests use real decoders on loopback. Check other browsers and networks separately.
 
 Run `npm run test` for workspace Vitest suites. The web suite tests file capability checks, sampled fingerprints, media matching, subtitle SRT/VTT parsing, conversion, invalid timestamps, cue ordering, offsets, file matching and Blob URL cleanup, server clock offset, drift correction, revision rejection and room entry. The server suite tests in-memory state transitions and a local Socket.IO server for host readiness, media/subtitle selection, invalid payloads, host authorization, participant readiness, stale subtitle revisions and late-join synchronization. Contracts tests validate room, media, playback and subtitle payloads. The health endpoint test uses Supertest.
 
@@ -48,18 +50,11 @@ Use local development with a non-production Supabase project and two independent
 6. Refresh B. The queue should return but its local matching files must be selected again. Restart the **local** Node server with both browsers open. The room snapshot should recover media identity, revision, selected subtitle metadata and time; both active tabs should retain their local media URLs and be reconciled. Confirm pause and seek work after recovery. Refresh one tab and reselect its original file; it should rejoin at the recovered position. Explicitly leave and confirm audio stops and the mini-player disappears.
 7. Inspect socket messages during file selection and playback. Expect metadata, IDs, readiness, commands and timestamps. Check that file contents, covers, subtitle text and Blob URLs stay local.
 
-## Verification on the media feature branch
-
-Two isolated headless Chrome contexts used the application with local identity and room fixtures and the real Socket.IO media handlers. A tagged MP3 with embedded PNG cover played in both contexts. The mini-player retained the same playing audio element on navigation and the second browser followed a pause. In a WebM test, advancing one local decoder by four seconds was corrected at the next unchanged-revision sync. Both native text tracks reported the matching SRT cue active. Restarting the fixture Node process cleared its old video/music state. The local Supabase recovery scenario separately verifies the durable MKV playback and subtitle snapshot through a hard process restart. The listening page fit a 390-pixel viewport. The smoke test enabled autoplay in Chrome. Real Supabase leases, default autoplay restrictions, other browser engines, PiP and device-specific codecs still need manual acceptance.
-
-The final workspace checks used Node 22.23.4. Type checking and lint passed. Vitest passed 48 tests (24 web, 20 server, 4 contracts). The production build passed with temporary HTTPS fixture URLs and a build-only public key. Vite reported a main JavaScript chunk of about 586 kB before gzip. Use production environment values when building deployable assets.
-
-
 ## MKV and recovery coverage
 
 `npm run test` includes bounded EBML inspection and snapshot recovery tests. The local integration command starts isolated Supabase, the application and Chromium: `npm run db:local:start` then `npm run test:e2e:local`. It runs two-browser room flows, database CAS/authorization/expiry checks, copy-only remux/decode for VP8/Vorbis and H.264/AAC Matroska fixtures, unsupported MPEG-2 rejection, cancellation/quota/disk failures, and a hard backend restart while matching MKV files and SRT captions are active. The test supervisor uses a test-only loopback control port 4312 to kill and restart the backend; it is not part of production. Stop the local stack with `npm run db:local:stop`.
 
-The large-file inspector test uses a virtual 8 GiB Blob and verifies that only bounded EBML metadata ranges are read. Remux output is streamed to browser OPFS rather than assembled as a JavaScript byte array. Browser support and free disk quota still cap practical file sizes. These tests do not cover every codec, browser engine, hardware decoder, or actual multi-gigabyte remux duration. Embedded subtitle streams are detected but are not remuxed; use the existing external local SRT/WebVTT workflow.
+The large-file inspector test uses a virtual 8 GiB Blob and verifies that only bounded EBML metadata ranges are read. The legacy copy-only remux fallback writes to OPFS. The primary incremental engine feeds MSE. Browser support and free disk quota still cap practical file sizes. These tests do not cover every codec, browser engine, hardware decoder, or actual multi-gigabyte remux duration. Supported Matroska UTF-8 tracks can be extracted locally. Use external SRT or VTT for unsupported captions.
 
 ## Room controls and decoder recovery
 
@@ -105,43 +100,9 @@ The default direct suite uses a test STUN responder on loopback. To force relay,
 
 The test probe observes actual channel opens and closes, counts application payload bytes and records offsets below the last acknowledged boundary. It forces a real channel close, then requires a new channel and new verified progress. Ordinary offline emulation alone is insufficient. A separate test kills the local Socket.IO process and expects an existing channel to survive the short outage. Byte comparisons use an exported original and an independent Node digest for larger files. The large MP4 is a playable synthetic six-minute fixture padded with a deterministic free box. It exercises large byte offsets and sustained delivery without representing the decode load of a high-bitrate feature film.
 
-### Measurements on 20 December 2026
-
-These are development measurements on one macOS arm64 machine with Node 22.23.4 and Chromium 159.0.8154.6. Playwright drove separate authenticated profiles using the local HTTP Auth and room fixture, the application server, native RTCDataChannels and real OPFS. The fixture checks session identity at the HTTP boundary. It does not exercise hosted Auth, PostgreSQL or RLS.
-
-The final run of `E2E_TRANSFER_MIB=2048 npm run test:e2e -- --trace off` passed all 67 fixture-backed cases in 8.8 minutes, including 18 transfer cases. A separate forced-relay run passed six transfer scenarios. Vitest passed 95 tests. TypeScript checks for the app and E2E suite, lint and the production build passed. The build used placeholder HTTPS endpoints and retained Vite warnings for the main and preparation chunks.
-
-The acceptance timer starts just before opening the recipient drawer and stops on visible completion. Effective throughput includes negotiation, the forced interruption, disk writes, resumption and final verification. Source hashing, the additional first-use disk check, export, independent digest comparison and playback occur outside that timer. Recovery measures time from the channel break to an ACK beyond the prior committed total. Extra bytes count application file payload above the original size. They exclude headers, SCTP retransmissions and TURN overhead.
-
-| Route and configuration | Size | Source hash | Accept to completion | Effective MiB/s | Final verification | Recovery | Extra payload |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Direct, 256 KiB watermark and strict commits | 2 GiB | 54.67 s | 120.24 s | 17.03 | 54.17 s | 1.95 s | 1.31 MiB |
-| Direct, initial 1 MiB watermark | 2 GiB | 54.69 s | 125.98 s | 16.26 | 54.37 s | 1.12 s | 1.53 MiB |
-| Forced TURN, 256 KiB watermark | 48 MiB | 1.87 s | 10.30 s | 4.66 | 1.30 s | 0.98 s | 2.13 MiB |
-
-The final direct run closed the receiver channel after 1,031 MiB had committed. It resumed on a new connection and sent zero file payload below the captured boundary. The 1.31 MiB extra was in the outstanding tail. The saved download matched the original's independent Node SHA-256. The recipient selected **Prepare video** and Watch reported readiness and advanced past one second. The complete test took about four minutes.
-
-Page heap plus backing storage reached sampled highs of 117.2 MiB for the sender and 85.3 MiB for the receiver. The receiver's main-thread TaskDuration increased by 7.23 s. Maximum observed gaps on a 50 ms timer were 93.2 ms on the sender and 120.5 ms on the receiver. The original and final scans together took 108.84 s, making the integrity cost significant on a fast local network.
-
-The earlier direct and forced TURN runs used an early interruption. Both observed two channel opens, zero payload sent again below the saved ACK boundary, matching independent SHA-256 on the downloaded file and advancing video time in Watch. The initial 2 GiB run sampled sender and receiver page heap plus backing storage at up to 108.0 and 85.1 MiB. The receiver's main-thread TaskDuration increased by 8.41 s. A 50 ms timer observed maximum gaps of 94.7 ms on the sender and 84.6 ms on the receiver. The TURN smoke test used a temporary authenticated loopback Pion relay and checked the selected route. It cannot predict WAN or provider performance.
-
-The benchmark samples CDP Runtime.getHeapUsage every 250 ms during acceptance through completion. The regression budget is 256 MiB per page for these samples. It also tracks Chromium's reported JavaScript heap on a 50 ms timer. These measurements miss short peaks and exclude separate workers, native transport, decode, OS and filesystem caches. TaskDuration measures main-thread work, not total process CPU usage. Timer gaps include page setup and playback. No claim is made about a hard process memory bound or device battery use.
-
 ### Watermark comparison
 
-Three direct 128 MiB runs per configuration used the same 1 MiB blocks, 32 KiB frames and forced close with tracing disabled. For reproduction, set E2E_TRANSFER_MIB=128, VITE_TRANSFER_WINDOW and VITE_TRANSFER_BUFFER_KIB on the large MP4 command and add --repeat-each=3. The low watermark is half the high value. The browser can queue one more frame than the threshold.
-
-| Credits | High / low | Median effective MiB/s | Median extra MiB | Largest observed sender queue |
-| ---: | ---: | ---: | ---: | ---: |
-| 3 | 1024 / 512 KiB | 8.63 | 1.47 | 1.03 MiB |
-| 3 | 256 / 128 KiB | 9.30 | 0.69 | 0.28 MiB |
-| 1 | 256 / 128 KiB | 13.51 | 1.00 | 0.28 MiB |
-
-In two three-person runs, the recipient with 500 ms of injected worker delay per block had committed 5 MiB and 6 MiB respectively when the other completed 16 MiB. Both recipients’ exports matched the source in each run.
-
-The smaller watermark reduced queued data and the interrupted tail with three credits. It is the new default. One credit was fastest on loopback and is worth testing on constrained devices. The default retains three credits because a single outstanding request stalls for every round trip and disk commit. No WAN optimum was measured. These comparisons preceded the switch to strict IndexedDB write durability.
-
-An early multi-gigabyte trial in an ephemeral browser context failed before completion despite an apparently sufficient quota. A second long development trial was interrupted by page reloads. The E2E server disables file watching and HMR to isolate intentional restarts. Use normal disk-backed profiles for large files. Private mode capacity and restart persistence are unverified. No separate-network, Firefox, Safari, mobile, hosted Supabase or production deployment results are implied.
+Repeat the benchmark with `VITE_TRANSFER_BUFFER_KIB=256` and `VITE_TRANSFER_BUFFER_KIB=1024`, keeping room size, file, browser profiles, disk and network fixed. Compare queued bytes, payload beyond the original size, recovery latency and throughput across multiple trials. The default is 256 KiB and three receiver credits. Larger queues can mask latency and increase unfinished work. See [local measurements and limitations](docs/development/measurements.md).
 
 ### Device and network release checks
 

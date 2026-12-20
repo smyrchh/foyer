@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="24" viewBox="0 0 172 24" role="img" aria-label="GitHub Actions · CI workflow">
+  <rect width="172" height="24" rx="5" fill="#232323"/>
+  <path d="M97 0h70q5 0 5 5v14q0 5-5 5H97z" fill="#ff805c"/>
+  <g font-family="Verdana,Arial,sans-serif" font-size="11" text-anchor="middle">
+    <text x="49" y="16" fill="#f4f2ee">GitHub Actions</text>
+    <text x="134" y="16" fill="#161110">CI workflow</text>
+  </g>
+</svg>
