@@ -1,4 +1,5 @@
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlayerStatus } from './decoder'
+import type { PlaybackState, PlaybackSyncResponse } from '@afterhours/contracts'
 
 export type DriftCorrection =
   | { kind: 'none'; playbackRate: 1 }
@@ -19,7 +20,7 @@ export function estimateServerOffset(
   serverReceivedAt = serverTime,
 ) {
   // Exclude queue and database time from network latency.
-  return ((serverReceivedAt - clientSentAt) + (serverTime - clientReceivedAt)) / 2
+  return (serverReceivedAt - clientSentAt + (serverTime - clientReceivedAt)) / 2
 }
 
 export function expectedPosition(
@@ -73,7 +74,61 @@ export function snapshotDisposition(
 ) {
   if (!current) return 'accept'
   if (incoming.serverSessionId !== current.serverSessionId) return 'restart'
-  if (incoming.revision < current.revision ||
-    (incoming.revision === current.revision && incoming.mediaId !== current.mediaId)) return 'ignore'
+  if (
+    incoming.revision < current.revision ||
+    (incoming.revision === current.revision &&
+      incoming.mediaId !== current.mediaId)
+  )
+    return 'ignore'
   return incoming.revision === current.revision ? 'reconcile' : 'accept'
+}
+
+// Reject backwards clock jumps instead of displaying an impossible negative latency.
+export function networkRoundTrip(
+  {
+    clientSentAt,
+    serverReceivedAt,
+    serverTime,
+  }: Pick<
+    PlaybackSyncResponse,
+    'clientSentAt' | 'serverReceivedAt' | 'serverTime'
+  >,
+  receivedAt: number,
+) {
+  if (serverReceivedAt === undefined || serverReceivedAt > serverTime)
+    return null
+  const elapsed = receivedAt - clientSentAt - (serverTime - serverReceivedAt)
+  return elapsed >= 0 ? elapsed : null
+}
+
+// A new target can replace a seek after metadata arrives. A checkpoint
+// advancing along the same timeline must wait for the decoder to catch up.
+export function seekPolicy(
+  previous: { source: string; state: PlaybackState } | null,
+  next: PlaybackState,
+  source: string,
+  status: PlayerStatus,
+  readyState: number,
+) {
+  const sameMedia =
+    previous?.source === source && previous.state.mediaId === next.mediaId
+  const sameRevision =
+    sameMedia &&
+    previous.state.serverSessionId === next.serverSessionId &&
+    previous.state.revision === next.revision
+  const supersedesSeek =
+    status === 'seeking' &&
+    readyState >= 1 &&
+    sameMedia &&
+    !sameRevision &&
+    Math.abs(
+      next.positionSeconds - expectedPosition(previous.state, next.updatedAt),
+    ) > 0.25
+  return {
+    sameRevision,
+    supersedesSeek,
+    defer:
+      !supersedesSeek &&
+      (status === 'seeking' || status === 'waiting' || status === 'loading'),
+  }
 }

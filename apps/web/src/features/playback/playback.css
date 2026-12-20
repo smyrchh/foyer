@@ -80,9 +80,13 @@
   place-items: center;
   aspect-ratio: auto;
   min-height: clamp(255px, 45dvh, 440px);
-  background: #181818;
+  background-color: #151515;
+  background-image: radial-gradient(#ffffff0a 1px, transparent 1px);
+  background-size: 7px 7px;
+  box-shadow: inset 0 0 80px #0005;
+  max-height: none;
   border-radius: 10px 10px 0 0;
-  border: 1px dashed var(--border);
+  border: 1px solid var(--border);
 }
 .video-stage.is-dragging {
   outline: 2px solid var(--accent);
@@ -101,7 +105,7 @@
   font-size: 14px;
 }
 .video-empty-state strong {
-  font-size: 20px;
+  font-size: clamp(21px, 2.5vw, 29px);
   color: var(--text);
   letter-spacing: -0.03em;
 }
@@ -112,7 +116,8 @@
   white-space: nowrap;
 }
 .film-mark {
-  margin-bottom: 6px;
+  color: #ffae91;
+  margin-bottom: 10px;
 }
 .video-empty-state .button {
   margin-top: 14px;
@@ -234,11 +239,13 @@
   margin-top: 18px;
 }
 .film-tools {
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 10px 0;
 }
 .sync-summary {
-  padding: 8px;
+  margin-right: auto;
+  padding: 8px 4px;
   border-radius: 6px;
   color: var(--muted);
   gap: 7px;
@@ -390,9 +397,10 @@
   font-weight: 600;
 }
 .ready-check {
-  color: var(--accent);
+  color: var(--ready);
 }
 .readiness-dot {
+  background: var(--ready);
   flex-shrink: 0;
 }
 .readiness-dot:not(.ready) {
@@ -449,6 +457,13 @@ video::cue {
   }
 }
 @media (max-width: 660px) {
+  .film-tools .sync-summary {
+    flex: 1 0 100%;
+  }
+  .film-tools :is(.media-transfer, .replace-button) {
+    flex: auto;
+    min-height: 42px;
+  }
   .watch-heading h2 {
     font-size: 17px;
   }

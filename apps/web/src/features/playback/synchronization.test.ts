@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  seekPolicy,
+  networkRoundTrip,
   snapshotDisposition,
   driftCorrection,
   decoderCorrection,
@@ -70,4 +72,34 @@ it('catches up after a slow seek without seeking into the same decoder delay aga
   expect(decoderCorrection(310, 315, 0).kind).toBe('seek')
   expect(decoderCorrection(310, 12, 5).kind).toBe('seek')
   expect(decoderCorrection(12, 310, 5).kind).toBe('seek')
+})
+
+it('only interrupts a pending decoder seek for a new target on the same source', () => {
+  const previous = { source: 'local', state }
+  const checkpoint = {
+    ...state,
+    revision: 8,
+    updatedAt: 12000,
+    positionSeconds: 22,
+  }
+  const seek = { ...checkpoint, positionSeconds: 90 }
+  expect(seekPolicy(previous, checkpoint, 'local', 'seeking', 2).defer).toBe(
+    true,
+  )
+  expect(seekPolicy(previous, seek, 'local', 'seeking', 0).defer).toBe(true)
+  expect(seekPolicy(previous, seek, 'replacement', 'seeking', 2).defer).toBe(
+    true,
+  )
+  expect(seekPolicy(previous, seek, 'local', 'seeking', 1).supersedesSeek).toBe(
+    true,
+  )
+  expect(seekPolicy(previous, state, 'local', 'waiting', 2).defer).toBe(true)
+})
+it('subtracts queue time from a round trip and drops samples after clock jumps', () => {
+  const sample = { clientSentAt: 100, serverReceivedAt: 5100, serverTime: 5200 }
+  expect(networkRoundTrip(sample, 250)).toBe(50)
+  expect(networkRoundTrip(sample, 170)).toBeNull()
+  expect(
+    networkRoundTrip({ ...sample, serverReceivedAt: undefined }, 250),
+  ).toBeNull()
 })

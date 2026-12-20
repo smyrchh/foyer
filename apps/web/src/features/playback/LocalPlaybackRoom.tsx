@@ -8,14 +8,12 @@ import {
   type SyntheticEvent,
 } from 'react'
 import {
-  Check,
   Trash2,
   Activity,
   Captions,
   Sun,
   ChevronDown,
-  Film,
-  Upload,
+  FolderOpen,
   Maximize,
   PictureInPicture2,
   PanelsTopLeft,
@@ -51,6 +49,8 @@ import {
 } from './media'
 import {
   decoderCorrection,
+  seekPolicy,
+  networkRoundTrip,
   estimateServerOffset,
   expectedPosition,
   snapshotDisposition,
@@ -58,6 +58,8 @@ import {
 import { decoderStatus, tracePlayback, type PlayerStatus } from './decoder'
 import SubtitleControls, { type CaptionActions } from './SubtitleControls'
 import Commands, {Panel, type Action} from '../../components/ui/Commands'
+import RoomReadiness from './RoomReadiness'
+import { mediaStatusText, type LocalStatus } from './readiness'
 import SyncInsights from './SyncInsights'
 import { useManualSync } from './useManualSync'
 import AmbientVideoGlow from './AmbientVideoGlow'
@@ -72,28 +74,12 @@ type Props = {
   onFocusModeChange?: (active: boolean) => void
 }
 
-type LocalStatus = 'waiting' | 'checking' | 'ready' | 'mismatch' | 'unsupported'
 type Command = {action:'play'|'pause'|'seek'; positionSeconds:number}
 type PendingCommands = { mediaId:string; current:Command; queue:Command[] }
 
 function formatTime(seconds: number) {
   const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
-}
-
-function mediaStatusText(status: MediaParticipantStatus | LocalStatus) {
-  switch (status) {
-    case 'checking':
-      return 'Checking file'
-    case 'ready':
-      return 'Ready'
-    case 'mismatch':
-      return 'File mismatch'
-    case 'unsupported':
-      return 'Unsupported media'
-    default:
-      return 'Waiting for file'
-  }
 }
 
 function featureFailure<T>(message: string): FeatureAck<T> {
@@ -202,6 +188,7 @@ export default function LocalPlaybackRoom({
   const captions = useRef<CaptionActions>(null)
   const [insights, setInsights] = useState(false)
   const [full, setFull] = useState(false)
+  const [roundTrip, setRoundTrip] = useState<number | null>(null)
   const [lastSync, setLastSync] = useState<number | null>(null)
   const manual = useManualSync(socket, roomId)
   const { accepted: acceptManual, sendSnapshot } = manual
@@ -360,11 +347,6 @@ export default function LocalPlaybackRoom({
         localStatusRef.current !== 'ready' || editingTimeline.current || pending.current) return
 
       const previous = lastApplied.current
-      const sameRevision =
-        previous?.source === video.src &&
-        previous.state.serverSessionId === next.serverSessionId &&
-        previous.state.mediaId === next.mediaId &&
-        previous.state.revision === next.revision
       const end = Math.min(
         media.durationSeconds,
         Number.isFinite(video.duration)
@@ -390,22 +372,10 @@ export default function LocalPlaybackRoom({
       }
       const status = sampleDecoder(video)
       if (status === 'error') return
-      // A new target may replace an unfinished seek once metadata exists.
-      // An unchanged snapshot, checkpoint or duplicate ACK cannot.
-      const supersedesSeek =
-        status === 'seeking' &&
-        video.readyState >= 1 &&
-        previous?.source === video.src &&
-        previous.state.mediaId === next.mediaId &&
-        !sameRevision &&
-        Math.abs(
-          next.positionSeconds -
-            expectedPosition(previous.state, next.updatedAt),
-        ) > 0.25
-      if (
-        !supersedesSeek &&
-        (status === 'seeking' || status === 'waiting' || status === 'loading')
-      ) {
+      const { sameRevision, supersedesSeek, defer } = seekPolicy(
+        previous, next, video.src, status, video.readyState,
+      )
+      if (defer) {
         deferred.current = true
         return
       }
@@ -730,6 +700,7 @@ export default function LocalPlaybackRoom({
       hydrated.current = true
       const receivedAt = Date.now()
       setLastSync(receivedAt)
+      setRoundTrip(networkRoundTrip(response, receivedAt))
       acceptManual(response.clientSentAt)
       clockOffsetRef.current = estimateServerOffset(
         response.clientSentAt,
@@ -754,6 +725,7 @@ export default function LocalPlaybackRoom({
       cancelRemoval()
       hydrated.current = false
       setLastSync(null)
+      setRoundTrip(null)
       lastSyncSent.current = -Infinity
       invalidatePlay()
       editingTimeline.current = false
@@ -1518,21 +1490,22 @@ export default function LocalPlaybackRoom({
                 </video>
               ) : (
                 <div className="video-empty-state">
-                  <span className="film-mark">
-                    <Film size={27} />
-                  </span>
+                  <svg className="film-mark" width="56" height="44" viewBox="0 0 28 22" aria-hidden="true" shapeRendering="crispEdges">
+                    <path fill="currentColor" fillRule="evenodd" d="M2 1h24v2h2v14h-2v2H2v-2H0V3h2zm1 3v12h22V4zM6 20h16v2H6z"/>
+                    <path fill="var(--accent)" d="M11 6h2v1h2v1h2v1h2v2h-2v1h-2v1h-2v1h-2z"/>
+                  </svg>
                   <strong>
                     {currentMedia
-                      ? 'Choose your local copy'
+                      ? 'Bring your copy'
                       : isHost
-                        ? 'Drop a video here'
+                        ? 'Drop a film here'
                         : 'Waiting for the host'}
                   </strong>
                   <span>
                     {currentMedia
                       ? currentMedia.filename
                       : isHost
-                        ? 'MP4, WebM or compatible MKV'
+                        ? 'MP4, WebM or compatible MKV. Sharing is optional.'
                         : 'You can check your local copy while you wait.'}
                   </span>
                   <button
@@ -1540,7 +1513,7 @@ export default function LocalPlaybackRoom({
                     disabled={removing || !!processingMessage}
                     onClick={() => inputRef.current?.click()}
                   >
-                    <Upload size={15} />
+                    <FolderOpen size={16} />
                     {isHost ? 'Choose a video' : 'Choose your copy'}
                   </button>
                   {videoTransfer}
@@ -1730,6 +1703,7 @@ export default function LocalPlaybackRoom({
                 playback={playback}
                 offset={clockOffsetRef.current}
                 lastSync={lastSync}
+                roundTrip={roundTrip}
                 connected={socket.connected}
                 ready={localIsReady}
                 decoder={playerStatus}
@@ -1868,6 +1842,7 @@ export default function LocalPlaybackRoom({
           <ChevronDown size={14} />
         </button>
 
+        {objectUrl && videoTransfer}
         {objectUrl && (
           <button
             disabled={removing}
@@ -1891,7 +1866,6 @@ export default function LocalPlaybackRoom({
           onSelect={(id) => void chooseFile(file, true, id)}
         />
       )}
-      {objectUrl && videoTransfer}
       <details
         className="caption-settings"
         hidden={!currentMedia || !localIsReady}
@@ -1924,114 +1898,8 @@ export default function LocalPlaybackRoom({
           onRoomState={onSubtitleRoomState}
         />
       </details>
-      <div className="watch-lower-row">
-        <div className="watch-participants">
-          <h3>
-            In this room{' '}
-            <small>
-              {room.participants.length}/{room.maxParticipants}
-            </small>
-          </h3>
-          {hostChanged && (
-            <p className="presence-hint" role="status">
-              {isHost
-                ? 'You now control playback.'
-                : 'Playback is now controlled by ' +
-                  (room.participants.find((p) => p.isHost)?.username ??
-                    'the new host') +
-                  '.'}
-            </p>
-          )}
-          {room.participants.length === 1 && (
-            <p className="presence-hint">
-              Share the invite link to bring someone in.
-            </p>
-          )}
-          <ul className="participant-list">
-            {room.participants.map((participant) => {
-              const readiness =
-                mediaState?.participants.find(
-                  (item) => item.userId === participant.userId,
-                )?.status ?? 'waiting'
-              const subtitleReadiness =
-                subtitleState?.participants.find(
-                  (item) => item.userId === participant.userId,
-                )?.status ?? 'waiting'
-              return (
-                <li key={participant.userId}>
-                  <span className="participant-avatar">
-                    {participant.username.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span>
-                    {participant.username}
-                    <small>
-                      {!socket.connected
-                        ? 'Presence unavailable'
-                        : !participant.online
-                          ? 'Reconnecting'
-                          : 'Online'}
-                      {socket.connected &&
-                        participant.online &&
-                        currentMedia &&
-                        ' · Video ' + mediaStatusText(readiness)}
-                      {socket.connected &&
-                        participant.online &&
-                        subtitleState?.subtitle &&
-                        ' · Subtitles ' + subtitleReadiness}
-                    </small>
-                  </span>
-                  {participant.isHost && <b className="host-badge">HOST</b>}
-                  {socket.connected &&
-                    participant.online &&
-                    currentMedia &&
-                    readiness === 'ready' && (
-                      <Check
-                        className="ready-check"
-                        size={15}
-                        aria-label="Video ready"
-                      />
-                    )}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-        {(currentMedia || localStatus !== 'waiting') && (
-          <div className="local-readiness" aria-live="polite">
-            <span className={`readiness-dot ${localStatus}`} />
-            <div>
-              <strong>
-                {localStatus === 'waiting' && !currentMedia
-                  ? emptyStatus
-                  : mediaStatusText(localStatus)}
-              </strong>
-              <small>
-                {localStatus === 'ready'
-                  ? 'Your local copy matches the room.'
-                  : localStatus === 'mismatch'
-                    ? 'Choose the same video copy as the host.'
-                    : localStatus === 'unsupported'
-                      ? 'Try an MP4 or WebM supported by this browser.'
-                      : localStatus === 'checking'
-                        ? 'Reading metadata and a small file sample.'
-                        : currentMedia
-                          ? 'Select the host’s video from your device.'
-                          : isHost
-                            ? 'Choose a video to start watching.'
-                            : 'You’ll need a matching local file.'}
-                {(subtitleState?.subtitle ||
-                  subtitleStatus === 'unsupported') &&
-                  ' · Subtitles ' + subtitleStatus}
-              </small>
-            </div>
-            {file && file.name !== currentMedia?.filename && (
-              <span className="ready-file-name" title={file.name}>
-                {file.name}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
+      <RoomReadiness room={room} mediaState={mediaState} subtitleState={subtitleState} subtitleStatus={subtitleStatus}
+        localStatus={localStatus} file={file} isHost={isHost} hostChanged={hostChanged} connected={socket.connected} />
       {dragging && (
         <div className="drop-hint">Drop your video to select it</div>
       )}

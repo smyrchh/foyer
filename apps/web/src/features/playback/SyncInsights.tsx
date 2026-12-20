@@ -11,6 +11,7 @@ type Props = {
   playback: PlaybackState | null
   offset: number
   lastSync: number | null
+  roundTrip: number | null
   connected: boolean
   ready: boolean
   status: string
@@ -26,6 +27,7 @@ export default function SyncInsights({
   playback,
   offset,
   lastSync,
+  roundTrip,
   connected,
   ready,
   status,
@@ -55,6 +57,10 @@ export default function SyncInsights({
         <div>
           <dt>Connection</dt>
           <dd>{connected ? 'Connected' : 'Reconnecting'}</dd>
+        </div>
+        <div>
+          <dt>Network round trip</dt>
+          <dd>{connected && roundTrip !== null ? roundTrip + ' ms' : '—'}</dd>
         </div>
         <div>
           <dt>Local video</dt>
