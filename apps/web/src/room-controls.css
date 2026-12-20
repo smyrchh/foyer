@@ -216,7 +216,7 @@ html:has(.film-window:modal, .room-panel:modal) {
   background: var(--accent);
 }
 .lobby-actions [data-connected='true']:before {
-  background: var(--muted);
+  background: var(--ready);
 }
 .media-nav {
   gap: 3px;
@@ -251,7 +251,7 @@ html:has(.film-window:modal, .room-panel:modal) {
 .invalid-invite {
   position: relative;
   max-width: 400px;
-  margin: 14vh auto;
+  margin: clamp(32px, 14vh, 160px) auto;
   display: grid;
   gap: 14px;
   padding: 0 12px;
@@ -270,7 +270,17 @@ html:has(.film-window:modal, .room-panel:modal) {
   font-weight: 700;
   letter-spacing: -0.04em;
 }
-.lobby input:not([type]) {
+.invitation-entry {
+  display: grid;
+  gap: 12px;
+}
+.invitation-entry label {
+  font-weight: 700;
+}
+.invitation-entry input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
   padding: 12px 15px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -360,5 +370,83 @@ input[type='range']:hover::-webkit-slider-thumb {
   }
   .lobby-actions .wordmark img {
     width: 30px;
+  }
+}
+
+.lobby:not(.has-watch-room) > p:not(.error) {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.room-id code {
+  letter-spacing: 0.02em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.lobby-actions .people-trigger {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+  padding-inline: 10px;
+}
+.room-roster li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-block: 14px;
+}
+.room-roster li > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--panel-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+.room-roster strong {
+  overflow-wrap: anywhere;
+}
+.room-roster small {
+  margin-left: auto;
+  text-align: right;
+  color: var(--muted);
+}
+.room-roster + p {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .lobby-actions .connection {
+    font-size: 0;
+    gap: 0;
+    margin-right: 0;
+  }
+  .lobby-actions .connection:before {
+    width: 9px;
+    height: 9px;
+  }
+}
+@media (max-width: 580px) {
+  .lobby-actions .wordmark {
+    font-size: 0;
+    gap: 0;
+  }
+  .lobby-actions {
+    gap: 6px;
+  }
+  .lobby-actions .people-trigger {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 374px) {
+  .lobby-actions .people-trigger svg {
+    display: none;
+  }
+  .lobby-actions .button {
+    padding-inline: 6px;
   }
 }

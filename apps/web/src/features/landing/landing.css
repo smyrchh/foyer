@@ -29,6 +29,14 @@
   font-size: clamp(42px, 4.7vw, 63px);
   line-height: 1.04;
 }
+.public-page h1 em {
+  display: block;
+  color: var(--accent);
+  font-style: normal;
+}
+.enter-invite[aria-expanded='true'] {
+  border-color: var(--accent);
+}
 .public-page h2 {
   font-size: clamp(30px, 3.1vw, 43px);
 }

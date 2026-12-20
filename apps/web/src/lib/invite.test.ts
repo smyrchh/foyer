@@ -7,6 +7,9 @@ it('round-trips the complete room ID in compact and original invitations', () =>
   expect(short).toMatch(/^\/r\/[\w-]{22}$/)
   for (const path of [short, '/room/' + id, '/room/' + id + '/music'])
     expect(parseInvite('https://example.test' + path + '?ref=a')).toBe(id)
+  expect(parseInvite('  ' + short.slice(3) + '  ')).toBe(id)
+  expect(parseInvite('javascript:' + short)).toBeNull()
+  expect(parseInvite('file://' + short)).toBeNull()
   expect(parseInvite(id.toUpperCase())).toBe(id)
 })
 

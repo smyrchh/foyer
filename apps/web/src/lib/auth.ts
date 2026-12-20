@@ -1,7 +1,19 @@
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 
-export async function getOrCreateSession(): Promise<Session> {
+export { supabase }
+
+// Strict Mode or a second entry attempt can start before anonymous sign-in finishes.
+// Share only the pending operation. Supabase remains the source of refreshed tokens.
+let pending: Promise<Session> | undefined
+export function getOrCreateSession() {
+  pending ??= resolveSession().finally(() => {
+    pending = undefined
+  })
+  return pending
+}
+
+async function resolveSession(): Promise<Session> {
   if (!supabase)
     throw new Error(
       'Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',

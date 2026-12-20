@@ -16,7 +16,12 @@ export function parseInvite(input: string) {
   const target = input.trim()
   if (roomIdSchema.safeParse(target).success) return target.toLowerCase()
   try {
-    const path = new URL(target, location.origin).pathname
+    const url = new URL(
+      /^[\w-]{22}$/.test(target) ? '/r/' + target : target,
+      location.origin,
+    )
+    if (!['http:', 'https:'].includes(url.protocol)) return null
+    const path = url.pathname
     const room = /^\/room\/([^/]+)(?:\/music)?\/?$/.exec(path)?.[1]
     if (room && roomIdSchema.safeParse(room).success) return room.toLowerCase()
     const code = /^\/r\/([\w-]{22})\/?$/.exec(path)?.[1]

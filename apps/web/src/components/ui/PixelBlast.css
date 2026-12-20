@@ -14,8 +14,7 @@
   height: 100%;
 }
 .pixel-blast-container:not([data-ready]) {
-  background-image:
-    radial-gradient(circle at 18% 28%, rgba(180, 151, 207, 0.08), transparent 46%),
-    radial-gradient(circle at 82% 72%, rgba(156, 169, 139, 0.07), transparent 48%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cpath fill='%23B497CF' opacity='.22' d='M3 4h3v3H3zm18 14h3v3h-3z'/%3E%3Cpath fill='%239CA98B' opacity='.18' d='M12 24h3v3h-3zm15-16h2v2h-2z'/%3E%3C/svg%3E");
+  background-image: radial-gradient(#eb8f69 1px, transparent 1.4px);
+  background-size: 6px 6px;
+  mask-image: radial-gradient(ellipse at 50% 0, black, transparent 72%);
 }

@@ -128,3 +128,37 @@ test('a visitor can join from the landing form with a room link', async ({
     await guest.close()
   }
 })
+
+test('invite form accepts Enter, and the people panel returns focus to its trigger', async ({
+  page: host,
+  browser,
+}) => {
+  const guest = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  try {
+    await host.goto('/')
+    await host.getByLabel('Your name').fill('Rin')
+    await host.getByRole('button', { name: 'Create room', exact: true }).click()
+    await expect(host.getByRole('button', { name: 'Leave room' })).toBeVisible()
+    await guest.goto(host.url())
+    const name = guest.getByLabel('Your name')
+    await name.fill('Kai')
+    await expect(guest.getByRole('button', { name: 'Join room' })).toBeEnabled()
+    await name.press('Enter')
+    const trigger = guest.getByRole('button', { name: 'People in this room' })
+    await trigger.click()
+    const panel = guest.getByRole('dialog', { name: 'People in this room' })
+    await expect(panel.getByRole('listitem')).toHaveCount(2)
+    await expect(panel).toContainText('Kai (you)')
+    await expect(panel).toContainText('Host')
+    await guest.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    for (const width of [320, 375, 390, 550, 768, 1024, 1280, 1440, 1920]) {
+      await guest.setViewportSize({ width, height: 850 })
+      expect(
+        await guest.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(width)
+    }
+  } finally {
+    await guest.close()
+  }
+})

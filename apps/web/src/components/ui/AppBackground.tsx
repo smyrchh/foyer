@@ -104,8 +104,8 @@ export default function AppBackground({
       <PixelBlast
         variant="square"
         pixelSize={3}
-        color="#B497CF"
-        accentColor="#9CA98B"
+        color="#dc805c"
+        accentColor="#bbad9b"
         transparent
         autoPauseOffscreen
         dpr={1}

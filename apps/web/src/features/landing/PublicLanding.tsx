@@ -154,12 +154,12 @@ export default function PublicLanding({
         >
           <div className="entry-copy">
             <h1>
-              <span className="sr-only">Afterhours. </span>Watch movies and
-              listen to music together.
+              <span className="sr-only">Afterhours. </span>Watch or listen{' '}
+              <em>together.</em>
             </h1>
             <p>
-              Play your own files in sync with friends, right in your browser.
-              Everyone needs a copy of the same file.
+              Invite up to two friends. Open the same film or song, or send a
+              copy directly in the room. The host keeps everyone in sync.
             </p>
             {children}
           </div>

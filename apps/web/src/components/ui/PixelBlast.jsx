@@ -583,6 +583,9 @@ const PixelBlast = ({
     const canvas = canvasRef.current;
     if (typeof WebGL2RenderingContext === 'undefined') return undefined;
     const gl = canvas?.getContext('webgl2', {
+      // Keep the CSS texture when WebGL would fall back to expensive software rendering.
+      failIfMajorPerformanceCaveat: true,
+      powerPreference: 'low-power',
       alpha: true,
       premultipliedAlpha: true,
       antialias: false,
