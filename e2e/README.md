@@ -82,3 +82,11 @@ ffmpeg -f lavfi -i testsrc2=size=128x72:rate=5 -f lavfi -i sine=frequency=440:sa
 ```
 
 Chromium tests selectively deny native Matroska support or VP8 playback declarations to exercise other capability paths. The files, WebCodecs, workers, SourceBuffer, native text tracks and audio analysis remain real. These capability profiles do not establish cross-engine support. See [media engine](../docs/MEDIA_ENGINE.md).
+
+## Peer transfer harness
+
+`transfers.spec.ts` uses the same authenticated app and test supervisor. A test-only loopback STUN Binding responder listens on UDP 4313. Chromium gets local-network permission and local ICE flags only for this spec. The production browser does not get those overrides. Private sessions use disposable credentials. For benchmarks above 512 MiB the suite launches two temporary persistent Chromium profiles for disk-backed OPFS. No user profile is used.
+
+`transfer-probe.ts` wraps real peer channels for counters, intentional corruption, explicit close, disk delay and injected write errors. It records counters and timings without retaining payloads. A drop test waits for an observed close, another open and further committed bytes. The ICE restart case injects a connection-state notification, then checks real renegotiation on both peers. The supervisor's backend restart separately checks that a surviving WebRTC channel keeps working. The two-profile restart case terminates both browser processes and reopens the same disposable profile directories. The HTTP fixture has a test-only expiry operation. The expiry injection case is skipped with a dedicated Supabase backend.
+
+See [testing instructions](../TESTING.md) for benchmark settings and forced relay. Keep test artifacts private. Only use disposable files, accounts, profiles and credentials. The benchmark creates a sparse deterministic MP4 with an additional free box and may need multiple times the file size for OPFS, browser downloads, profile caches and test output.

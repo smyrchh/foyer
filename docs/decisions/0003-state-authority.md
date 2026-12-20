@@ -31,3 +31,7 @@ Reconnect grace, host transfer, command conflict handling, snapshot cadence, rec
 
 ## Current implementation note
 Local playback metadata, readiness, and playback state currently live only in Node.js memory. The approved PostgreSQL recovery-snapshot owner is not yet used for playback; a backend restart therefore clears the current media session.
+
+## Related decision
+
+[ADR 0007](0007-peer-file-transfers.md) gives the receiver authority over which verified blocks it holds. The sender can report an acknowledged total. Neither side can advance the playback clock or change room membership through a transfer message.

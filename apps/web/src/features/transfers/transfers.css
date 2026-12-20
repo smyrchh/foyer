@@ -1,0 +1,154 @@
+.transfer-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.transfer-toggle i {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.room-panel.transfer-drawer {
+  margin: 0 0 0 auto;
+  width: min(430px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+  overflow-wrap: anywhere;
+}
+.transfer-drawer ul {
+  list-style: none;
+  margin: 18px 0;
+  padding: 0;
+}
+.transfer-row {
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.transfer-row strong {
+  font-size: 15px;
+}
+.transfer-row [role='status'] {
+  color: var(--text);
+  font-size: 13px;
+}
+.transfer-row progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: 0;
+  background: var(--panel-elevated);
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 5px 0;
+}
+.transfer-row progress::-webkit-progress-bar {
+  background: var(--panel-elevated);
+}
+.transfer-row progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.transfer-row progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.transfer-meta {
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.transfer-buttons,
+.transfer-compose {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 3px;
+}
+.transfer-compose {
+  margin-top: 18px;
+  align-items: center;
+}
+.transfer-compose select {
+  flex: 1;
+  min-width: 120px;
+  max-width: 100%;
+}
+.transfer-drawer :is(.transfer-compose, .transfer-buttons) :is(button, select),
+button.media-transfer {
+  border: 1px solid var(--border);
+  background: var(--panel-elevated);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  min-height: 36px;
+  max-width: 100%;
+  font:
+    600 13px/1.4 Manrope,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.transfer-drawer :is(.transfer-compose, .transfer-buttons) button:enabled:hover,
+.transfer-buttons button.primary,
+button.media-transfer:hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.transfer-drawer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.queue button.media-transfer {
+  border: none;
+  padding: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.video-empty-state .media-transfer {
+  padding: 5px 10px;
+  min-height: 30px;
+}
+@media (max-width: 600px) {
+  .room-panel.transfer-drawer {
+    margin: auto 0 0;
+    height: auto;
+    max-height: 90dvh;
+    width: 100vw;
+    border-width: 1px 0 0;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .transfer-drawer
+    :is(.transfer-compose, .transfer-buttons)
+    :is(button, select) {
+    min-height: 42px;
+  }
+}
+@media (max-width: 385px) {
+  .lobby-actions {
+    gap: 5px;
+  }
+  .lobby-actions .connection {
+    font-size: 0;
+    gap: 0;
+  }
+}

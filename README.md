@@ -1,8 +1,8 @@
 # Afterhours
 
-Afterhours is a private watch-party app for groups of up to three, with anonymous identities and private room invitations. Create a room, invite friends, and synchronize local MP4, WebM or compatible MKV copies through the authenticated Socket.IO server. Video files remain on each participant's device; only metadata and playback commands are sent to the server.
+Afterhours is a private watch-party app for groups of up to three, with anonymous identities and private room invitations. Create a room, invite friends, and synchronize local MP4, WebM or compatible MKV copies through the authenticated Socket.IO server. Participants can also [share files directly](docs/TRANSFERS.md) after explicit acceptance. The application server handles metadata, signaling and playback commands. Media bytes travel over WebRTC.
 
-The [local media engine](docs/MEDIA_ENGINE.md) can stream prepared fragments, switch audio locally and convert incompatible tracks on supported devices. The host can select an SRT, WebVTT or embedded Matroska UTF-8 subtitle track. Each participant selects their own matching subtitle file, and captions are rendered locally by the browser's native video text track. Subtitle contents and local paths are never sent to the server.
+The [local media engine](docs/MEDIA_ENGINE.md) can stream prepared fragments, switch audio locally and convert incompatible tracks on supported devices. The host can select an SRT, WebVTT or embedded Matroska UTF-8 subtitle track. Each participant supplies a matching local or transferred subtitle file, and captions are rendered locally by the browser's native video text track. Subtitle contents and local paths are never sent to the server.
 
 ## Requirements
 

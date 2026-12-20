@@ -1,0 +1,127 @@
+export type Status =
+  | 'hashing'
+  | 'offered'
+  | 'awaiting acceptance'
+  | 'connecting'
+  | 'transferring'
+  | 'paused'
+  | 'reconnecting'
+  | 'waiting for sender'
+  | 'waiting for source file'
+  | 'verifying'
+  | 'completed'
+  | 'rejected'
+  | 'cancelled'
+  | 'failed'
+
+const live: Status[] = [
+  'paused',
+  'reconnecting',
+  'waiting for sender',
+  'waiting for source file',
+  'failed',
+  'cancelled',
+  'completed',
+]
+const edges: Record<Status, Status[]> = {
+  hashing: [
+    'connecting',
+    'awaiting acceptance',
+    'waiting for source file',
+    'failed',
+    'cancelled',
+    'reconnecting',
+  ],
+  offered: ['connecting', 'rejected', 'cancelled', 'failed', 'paused'],
+  'awaiting acceptance': [...live, 'connecting', 'rejected'],
+  connecting: [
+    ...live,
+    'transferring',
+    'verifying',
+    'awaiting acceptance',
+    'rejected',
+  ],
+  transferring: [...live, 'verifying', 'connecting', 'awaiting acceptance'],
+  paused: [
+    'waiting for sender',
+    'connecting',
+    'awaiting acceptance',
+    'reconnecting',
+    'waiting for source file',
+    'cancelled',
+    'failed',
+    'completed',
+    'hashing',
+    'rejected',
+  ],
+  reconnecting: [
+    ...live,
+    'connecting',
+    'transferring',
+    'awaiting acceptance',
+    'verifying',
+    'rejected',
+    'hashing',
+  ],
+  'waiting for sender': [
+    'connecting',
+    'reconnecting',
+    'paused',
+    'cancelled',
+    'failed',
+    'verifying',
+    'completed',
+    'rejected',
+  ],
+  'waiting for source file': [
+    'hashing',
+    'cancelled',
+    'failed',
+    'completed',
+    'rejected',
+    'paused',
+  ],
+  verifying: [...live, 'transferring', 'connecting', 'awaiting acceptance'],
+  failed: [
+    'hashing',
+    'offered',
+    'connecting',
+    'reconnecting',
+    'cancelled',
+    'waiting for sender',
+    'waiting for source file',
+    'awaiting acceptance',
+    'completed',
+    'rejected',
+  ],
+  completed: [],
+  cancelled: [],
+  rejected: [],
+}
+export function canMove(from: Status, to: Status) {
+  return from === to || edges[from].includes(to)
+}
+export function terminal(status: Status) {
+  return !edges[status].length
+}
+
+export class Rate {
+  private at = performance.now()
+  private base = 0
+  speed = 0
+  reset(bytes: number) {
+    this.at = performance.now()
+    this.base = bytes
+    this.speed = 0
+  }
+  sample(bytes: number) {
+    const now = performance.now()
+    const seconds = (now - this.at) / 1000
+    if (bytes < this.base) return this.reset(bytes)
+    if (seconds < 0.5) return
+    const rate = (bytes - this.base) / seconds
+    this.speed = this.speed ? 0.7 * this.speed + 0.3 * rate : rate
+    this.at = now
+    this.base = bytes
+  }
+}

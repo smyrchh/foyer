@@ -86,3 +86,67 @@ Run `npm test` for permission, stale revision, readiness, mismatch explanation a
 3. Repeat with a solo host in fullscreen and on a narrow screen. Check the picker and exit controls remain reachable. The automated solo case also checks the released URL cannot be fetched.
 4. Start a local track in Music, switch to Watch and remove video. Listen for uninterrupted audio and verify the queue is unchanged. Try a long filename, a wrong copy and a broken file.
 5. Start remuxing tracks.mkv and clear the room from the host. Check that no late decoder or captions appear. The browser regression holds back the viewer worker and separately simulates a busy decoder. For hardware testing, also remove during a real long seek and check the browser’s worker and storage panels.
+
+## Resumable transfers
+
+Use Node 22.23.4 and the Playwright Chromium build from the lockfile. Run against the disposable local fixture. No production credentials are required. See [the harness](e2e/README.md#peer-transfer-harness) for test-only permissions and loopback ports.
+
+```sh
+npm test
+npm run typecheck
+npm run typecheck:e2e
+npm run lint
+npm run test:e2e -- transfers.spec.ts
+E2E_TRANSFER_MIB=256 npm run test:e2e -- transfers.spec.ts -g 'large MP4' --trace off
+E2E_TRANSFER_MIB=2048 npm run test:e2e -- transfers.spec.ts -g 'large MP4' --trace off
+```
+
+The default direct suite uses a test STUN responder on loopback. To force relay, set E2E_TURN_URLS to an approved test TURN service, provide E2E_TURN_SECRET via a private environment variable and set E2E_TURN_RELAY_ONLY=true. The smoke test checks the selected candidate type. Do not commit credentials or share traces. E2E_STUN_URLS overrides the test STUN responder. For a controlled window comparison set VITE_TRANSFER_WINDOW=1 and repeat the same size with the default window of three. The current test closes the receiver channel after at least half the file has committed for sizes above 512 MiB. Shorter benchmarks force an early interruption. Keep network, fixture size, profile mode and tracing consistent.
+
+The test probe observes actual channel opens and closes, counts application payload bytes and records offsets below the last acknowledged boundary. It forces a real channel close, then requires a new channel and new verified progress. Ordinary offline emulation alone is insufficient. A separate test kills the local Socket.IO process and expects an existing channel to survive the short outage. Byte comparisons use an exported original and an independent Node digest for larger files. The large MP4 is a playable synthetic six-minute fixture padded with a deterministic free box. It exercises large byte offsets and sustained delivery without representing the decode load of a high-bitrate feature film.
+
+### Measurements on 20 December 2026
+
+These are development measurements on one macOS arm64 machine with Node 22.23.4 and Chromium 159.0.8154.6. Playwright drove separate authenticated profiles using the local HTTP Auth and room fixture, the application server, native RTCDataChannels and real OPFS. The fixture checks session identity at the HTTP boundary. It does not exercise hosted Auth, PostgreSQL or RLS.
+
+The final run of `E2E_TRANSFER_MIB=2048 npm run test:e2e -- --trace off` passed all 67 fixture-backed cases in 8.8 minutes, including 18 transfer cases. A separate forced-relay run passed six transfer scenarios. Vitest passed 95 tests. TypeScript checks for the app and E2E suite, lint and the production build passed. The build used placeholder HTTPS endpoints and retained Vite warnings for the main and preparation chunks.
+
+The acceptance timer starts just before opening the recipient drawer and stops on visible completion. Effective throughput includes negotiation, the forced interruption, disk writes, resumption and final verification. Source hashing, the additional first-use disk check, export, independent digest comparison and playback occur outside that timer. Recovery measures time from the channel break to an ACK beyond the prior committed total. Extra bytes count application file payload above the original size. They exclude headers, SCTP retransmissions and TURN overhead.
+
+| Route and configuration | Size | Source hash | Accept to completion | Effective MiB/s | Final verification | Recovery | Extra payload |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct, 256 KiB watermark and strict commits | 2 GiB | 54.67 s | 120.24 s | 17.03 | 54.17 s | 1.95 s | 1.31 MiB |
+| Direct, initial 1 MiB watermark | 2 GiB | 54.69 s | 125.98 s | 16.26 | 54.37 s | 1.12 s | 1.53 MiB |
+| Forced TURN, 256 KiB watermark | 48 MiB | 1.87 s | 10.30 s | 4.66 | 1.30 s | 0.98 s | 2.13 MiB |
+
+The final direct run closed the receiver channel after 1,031 MiB had committed. It resumed on a new connection and sent zero file payload below the captured boundary. The 1.31 MiB extra was in the outstanding tail. The saved download matched the original's independent Node SHA-256. The recipient selected **Prepare video** and Watch reported readiness and advanced past one second. The complete test took about four minutes.
+
+Page heap plus backing storage reached sampled highs of 117.2 MiB for the sender and 85.3 MiB for the receiver. The receiver's main-thread TaskDuration increased by 7.23 s. Maximum observed gaps on a 50 ms timer were 93.2 ms on the sender and 120.5 ms on the receiver. The original and final scans together took 108.84 s, making the integrity cost significant on a fast local network.
+
+The earlier direct and forced TURN runs used an early interruption. Both observed two channel opens, zero payload sent again below the saved ACK boundary, matching independent SHA-256 on the downloaded file and advancing video time in Watch. The initial 2 GiB run sampled sender and receiver page heap plus backing storage at up to 108.0 and 85.1 MiB. The receiver's main-thread TaskDuration increased by 8.41 s. A 50 ms timer observed maximum gaps of 94.7 ms on the sender and 84.6 ms on the receiver. The TURN smoke test used a temporary authenticated loopback Pion relay and checked the selected route. It cannot predict WAN or provider performance.
+
+The benchmark samples CDP Runtime.getHeapUsage every 250 ms during acceptance through completion. The regression budget is 256 MiB per page for these samples. It also tracks Chromium's reported JavaScript heap on a 50 ms timer. These measurements miss short peaks and exclude separate workers, native transport, decode, OS and filesystem caches. TaskDuration measures main-thread work, not total process CPU usage. Timer gaps include page setup and playback. No claim is made about a hard process memory bound or device battery use.
+
+### Watermark comparison
+
+Three direct 128 MiB runs per configuration used the same 1 MiB blocks, 32 KiB frames and forced close with tracing disabled. For reproduction, set E2E_TRANSFER_MIB=128, VITE_TRANSFER_WINDOW and VITE_TRANSFER_BUFFER_KIB on the large MP4 command and add --repeat-each=3. The low watermark is half the high value. The browser can queue one more frame than the threshold.
+
+| Credits | High / low | Median effective MiB/s | Median extra MiB | Largest observed sender queue |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1024 / 512 KiB | 8.63 | 1.47 | 1.03 MiB |
+| 3 | 256 / 128 KiB | 9.30 | 0.69 | 0.28 MiB |
+| 1 | 256 / 128 KiB | 13.51 | 1.00 | 0.28 MiB |
+
+In two three-person runs, the recipient with 500 ms of injected worker delay per block had committed 5 MiB and 6 MiB respectively when the other completed 16 MiB. Both recipients’ exports matched the source in each run.
+
+The smaller watermark reduced queued data and the interrupted tail with three credits. It is the new default. One credit was fastest on loopback and is worth testing on constrained devices. The default retains three credits because a single outstanding request stalls for every round trip and disk commit. No WAN optimum was measured. These comparisons preceded the switch to strict IndexedDB write durability.
+
+An early multi-gigabyte trial in an ephemeral browser context failed before completion despite an apparently sufficient quota. A second long development trial was interrupted by page reloads. The E2E server disables file watching and HMR to isolate intentional restarts. Use normal disk-backed profiles for large files. Private mode capacity and restart persistence are unverified. No separate-network, Firefox, Safari, mobile, hosted Supabase or production deployment results are implied.
+
+### Device and network release checks
+
+1. Use two independent profiles on different devices, first on the same Wi-Fi, then separate Wi-Fi and mobile networks. Test Chromium, Firefox, Safari and mobile variants over HTTPS with normal permissions and autoplay settings. Record the exact builds, codecs, storage estimates, device memory and ICE route. Confirm an unsupported browser explains why it cannot receive.
+2. Share a movie, a subtitle and an audio track. Reject one offer and verify no payload. Accept another, play a separate source during transfer and navigate between Watch and Music. Confirm keyboard focus returns after Escape. Check focus mode, fullscreen, landscape and the phone sheet.
+3. Disconnect the active network interface, switch Wi-Fi to cellular and use platform network conditioning for delay and packet loss. Confirm the selected pair or channel actually disconnects in WebRTC diagnostics. Check new ICE candidates, recovery time, committed totals and duplicate tail. Repeat while both peers are disconnected for over 20 seconds and after a full browser restart. Rejoin with the same identity and select a wrong original before the correct one.
+4. Retry with low disk space and cleared site storage, then test cancellation during hashing, writing and verification. Inspect storage after removal and after the documented cleanup periods. Verify the sender's original digest and the saved recipient digest externally. Test codec rejection and a successful video seek after preparation.
+5. Force the relay through both UDP and TCP/TLS, deny access to one transport, run beyond credential expiry and inspect relay bandwidth. Repeat with two recipients at different rates and a host handover. Expire the room and confirm a new offer in an authorized room is required.

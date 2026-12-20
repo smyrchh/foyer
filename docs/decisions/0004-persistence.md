@@ -31,3 +31,7 @@ Room TTL, abandoned-room cleanup, snapshot frequency and atomicity, retention, h
 
 ## Current implementation note
 The current Phase 1 schema persists room metadata and membership leases. Local playback metadata and position are memory-only, so the approved recovery-snapshot capability remains future work; no playback database migration is part of local playback implementation.
+
+## Related decision
+
+[ADR 0007](0007-peer-file-transfers.md) stores partial originals in local OPFS and their block checkpoints in IndexedDB. Supabase retains room membership and playback recovery data. No file manifest, range or byte is added to those records.

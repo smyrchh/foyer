@@ -35,3 +35,7 @@ Reconsider the hosting plan if required uptime, connection capacity, or recovery
 ## Unresolved
 
 Render region, scaling behavior, and service-level operational expectations.
+
+## Related decision
+
+[ADR 0007](0007-peer-file-transfers.md) keeps Cloudflare Pages, Render and Supabase in place. Operators can configure external STUN and TURN through Render. Only short-lived relay credentials reach the browser. See [deployment settings](../DEPLOYMENT.md).

@@ -1,3 +1,4 @@
+import { MediaTransfer } from '../transfers/integration'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -650,6 +651,32 @@ export default function MusicPlayer({
                         : 'Missing local file'}
                     </small>
                   </button>
+                  <MediaTransfer
+                    compact
+                    asset={{
+                      kind: 'audio',
+                      key: entry.id,
+                      title: entry.title,
+                      file: matchesAudio(library.get(entry.fingerprint), entry)
+                        ? library.get(entry.fingerprint)?.file
+                        : undefined,
+                      open: async (received) => {
+                        const localTrack = await inspectAudio(received)
+                        if (
+                          !mounted.current ||
+                          !current.current?.queue.some((q) => q.id === entry.id)
+                        )
+                          return
+                        if (!matchesAudio(localTrack, entry))
+                          return setError(
+                            'This file does not match the requested track.',
+                          )
+                        setLibrary((old) =>
+                          new Map(old).set(entry.fingerprint, localTrack),
+                        )
+                      },
+                    }}
+                  />
                   <button
                     aria-label={'Move ' + entry.title + ' up'}
                     title={'Move ' + entry.title + ' up'}

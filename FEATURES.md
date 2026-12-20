@@ -49,3 +49,14 @@
 - Use the trash button in the video controls. **Remove video from room** clears the shared video, playback position and subtitles. The host confirms when another member is present. **Remove local video** releases only a viewer’s copy. Selecting a matching file again follows the current room position. Both actions keep the original files, room and music queue.
 - While preparing a new file, **Cancel processing** stops the local operation. It does not remove a previously selected room video. If shared removal fails, check the current selection and retry after reconnecting.
 - Music distinguishes a pending queue sync from an empty queue. **Add tracks** starts the queue. **Match my files** supplies local copies of existing entries. The mini-player shows missing files and connection problems even when the track has artist metadata.
+
+## File transfers
+
+Use the arrows beside Invite to send a file to another connected participant. Watch offers **Share video** and **Request video** for the current selection. Open subtitle settings to share external SRT or VTT files. Music has a share or request button beside each queue entry. A request always leaves the owner in control of sharing.
+
+- Review the sender, size and filename before accepting. Decline opens no WebRTC connection. Trust the person and the file before opening it.
+- Follow verified bytes, rate, estimated time and connection type. Pause, resume or cancel in the drawer. Changing between Watch and Music does not stop an active transfer.
+- After refresh, rejoin the same room. The sender selects the original again. The receiver checks stored blocks and requests gaps. Both pages must stay open for delivery.
+- Use **Prepare video**, **Load subtitles** or **Match track** after verification. The local player still needs browser support for the selected format. Progressive playback is deferred.
+- **Save to device** exports the original. Unknown file extensions gain a .download suffix. Save before leaving the room. **Remove** deletes the browser copy or outgoing record. Originals and separately saved downloads are untouched.
+- Storage is browser-local, may be evicted, and is unavailable in some browsers and privacy modes. See [retention and recovery](docs/TRANSFERS.md).

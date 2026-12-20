@@ -206,3 +206,37 @@ migration.
   migrations are present in remote history and that Render has the correct
   `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Readiness and local File selections
   are temporary and must be reported again by each browser.
+
+## Peer transfers
+
+No extra persistent service, bucket, table, migration or long-running transfer worker is required. Roll out the matching Render service before Pages. The new client needs the versioned signaling handlers to share. Keep a single Socket.IO process and HTTPS/WSS. If setting a CSP, allow the built ES module workers from the site origin and the existing local media Blob URLs. A backend rollback interrupts signaling. Existing connections lose authorization after the bounded lease. Local checkpoints remain subject to retention and browser eviction.
+
+### Server configuration
+
+Configure these optional variables only on Render or the local **server** process. Comma-separated lists allow up to six URLs of each kind. Unconfigured ICE uses browser host candidates. This can fail even between isolated profiles on the same machine.
+
+| Variable | Meaning |
+| --- | --- |
+| STUN_URLS | Operator-approved STUN URLs such as stun:stun.example.org:3478. The provider can observe connection metadata |
+| TURN_URLS | Optional TURN URLs such as turn:relay.example.org:3478?transport=udp,turns:relay.example.org:443?transport=tcp |
+| TURN_SECRET | High-entropy shared secret of at least 24 characters, matching the relay's REST shared-secret configuration |
+| TURN_RELAY_ONLY | true forces relay candidates and requires configured TURN. Defaults to false |
+
+Use a provider compatible with the [coturn time-limited credential scheme](https://github.com/coturn/coturn/wiki/turnserver). Enable shared-secret authentication, set a realm and match the private secret on the server and relay. Use synchronized clocks and valid TLS certificates for turns. The authenticated, rate-limited `transfer:ice` Socket.IO endpoint generates credentials valid for ten minutes. A new connection requests new configuration. Provider refresh policies can cause long relayed sessions to reconnect. Never put a permanent password or REST secret in Pages, Vite, client logs or the repository.
+
+Keep TURN optional. A relay forwards encrypted media bytes and can incur substantial traffic costs. Apply per-user and total allocation quotas, bandwidth caps and network destination restrictions at the relay. Deny private, loopback, link-local and multicast destinations on public deployments. Limit public ingress to configured listen and allocation ports. Monitor allocation failures, total traffic and costs without recording SDP, ICE addresses, room IDs, filenames or credentials. Endpoint rate limits cannot enforce a bandwidth budget. A sender serving two recipients uploads approximately two originals. TURN additionally handles ingress and egress for relayed traffic.
+
+### Public build limits
+
+| Variable | Default | Accepted range |
+| --- | --- | --- |
+| VITE_TRANSFER_MAX_MIB | 32768 | 1–65536 |
+| VITE_TRANSFER_CONCURRENCY | 4 | 1–6 live tasks |
+| VITE_TRANSFER_BLOCK_KIB | 1024 | 512, 1024 or 2048 |
+| VITE_TRANSFER_FRAME_KIB | 32 | 4–32, reduced for SCTP overhead |
+| VITE_TRANSFER_BUFFER_KIB | 256 | 128–4096 high watermark. Low is half |
+| VITE_TRANSFER_WINDOW | 3 | 1–4 outstanding blocks per receive |
+
+Invalid values fall back to defaults. Both peers apply their local limits. Allow additional disk for export, local Matroska preparation and other site usage. Estimates can overstate free space. Reduce concurrency or the window on memory-constrained devices. See [performance checks](../TESTING.md).
+
+If a recipient is missing, check each profile's room membership, transfer compatibility and browser storage permissions. Repeated connecting with working signaling suggests an ICE route problem. Try approved STUN, then test TURN over UDP and TCP/TLS. Server sleep beyond the grace period requires both members to rejoin. A closed or expired room requires a fresh authorized transfer. Clearing site data can permanently remove partial files, completed copies and the anonymous identity.

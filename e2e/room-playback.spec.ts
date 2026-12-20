@@ -1,3 +1,4 @@
+import { silentWav } from './quiet'
 import {
   test as base,
   expect,
@@ -612,16 +613,25 @@ test('solo host defers correction until its decoder has data again', async ({
   await seek(host, 18)
   await expect.poll(() => position(host)).toBeCloseTo(18, 0)
   const video = host.locator('video')
+  // currentTime reflects the requested position before the browser finishes
+  // the room seek. Wait for it to settle before simulating a second seek.
+  await expect
+    .poll(() =>
+      video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2),
+    )
+    .toBe(true)
   await video.evaluate(async (v: HTMLVideoElement) => {
-    // Emulate a decoder which has acknowledged a position but is still buffering.
+    // The player's seeked listener runs before the test's promise resolves.
+    // It must already see the simulated buffering state at that point.
     const completed = new Promise<void>((resolve) =>
       v.addEventListener('seeked', () => resolve(), { once: true }),
     )
+    Object.defineProperty(v, 'readyState', { configurable: true, get: () => 1 })
     v.currentTime = 4
     await completed
-    Object.defineProperty(v, 'readyState', { configurable: true, get: () => 1 })
     v.dispatchEvent(new Event('waiting'))
   })
+  expect(await position(host)).toBeCloseTo(4, 0)
   const sync = async () => {
     const received = socket.waitForEvent('framereceived', {
       predicate: (frame) =>
@@ -1397,20 +1407,7 @@ test('video removal leaves local music playing and the shared queue intact', asy
   await ready(host)
   await host.getByRole('link', { name: 'Music', exact: true }).click()
   await expect(host.getByRole('button', { name: 'Add tracks' })).toBeEnabled()
-  // 30 seconds of silent PCM, generated locally without external assets.
-  const buffer = Buffer.alloc(44 + 8000 * 2 * 30)
-  buffer.write('RIFF')
-  buffer.writeUInt32LE(buffer.length - 8, 4)
-  buffer.write('WAVEfmt ', 8)
-  buffer.writeUInt32LE(16, 16)
-  buffer.writeUInt16LE(1, 20)
-  buffer.writeUInt16LE(1, 22)
-  buffer.writeUInt32LE(8000, 24)
-  buffer.writeUInt32LE(16000, 28)
-  buffer.writeUInt16LE(2, 32)
-  buffer.writeUInt16LE(16, 34)
-  buffer.write('data', 36)
-  buffer.writeUInt32LE(buffer.length - 44, 40)
+  const buffer = silentWav()
   await host
     .locator('input[accept^="audio"]')
     .setInputFiles({ name: 'quiet.wav', mimeType: 'audio/wav', buffer })

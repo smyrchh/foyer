@@ -1,3 +1,5 @@
+import Transfers from './features/transfers/Drawer'
+import { TransferProvider } from './features/transfers/integration'
 import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import {
   BrowserRouter,
@@ -68,8 +70,12 @@ function useIdentity(enabled: boolean) {
           setLoading(false)
         }
       })
-    const { data } = supabase?.auth.onAuthStateChange((_event, s) => {
+    const { data } = supabase?.auth.onAuthStateChange((event, s) => {
       if (alive && s) setIdentity({ userId: s.user.id, token: s.access_token })
+      else if (alive && event === 'SIGNED_OUT') {
+        setIdentity(null)
+        setError('Your session expired. Refresh to join again.')
+      }
     }) ?? { data: { subscription: { unsubscribe() {} } } }
     return () => {
       alive = false
@@ -471,7 +477,12 @@ function SessionRoutes() {
     setSharing(false)
   }, [roomId, listening])
   useEffect(() => {
-    if (!identity) return
+    if (!identity) {
+      setSocket(null)
+      setConnected(false)
+      setRoom(null)
+      return
+    }
     const s = connectRoomSocket(identity.token)
     setConnected(false)
     setSocket(s)
@@ -592,7 +603,7 @@ function SessionRoutes() {
     ...(connected ? [{ group: 'Room', label: 'Leave room', run: leave }] : []),
   ]
   return (
-    <>
+    <TransferProvider room={room} socket={socket} self={identity?.userId}>
       <Routes>
         <Route
           path="/r/:code"
@@ -696,6 +707,7 @@ function SessionRoutes() {
                           >
                             {connected ? 'Connected' : 'Reconnecting…'}
                           </span>
+                          <Transfers />
                           <KeycapButton
                             className="button secondary-button"
                             onClick={() => setSharing(true)}
@@ -803,7 +815,7 @@ function SessionRoutes() {
         </Suspense>
       )}
       <RoomCat toggleOutlet={catToggleSlot} />
-    </>
+    </TransferProvider>
   )
 }
 export default function App() {

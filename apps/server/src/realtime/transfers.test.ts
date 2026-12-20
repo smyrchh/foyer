@@ -1,0 +1,161 @@
+import { createServer } from 'node:http'
+import { randomUUID, createHmac } from 'node:crypto'
+import { Server } from 'socket.io'
+import { io, type Socket } from 'socket.io-client'
+import { expect, it, vi } from 'vitest'
+import type {
+  RoomSnapshot,
+  PrivateSignal,
+  FeatureAck,
+} from '@afterhours/contracts'
+import { iceProvider, registerTransfers } from './transfers.js'
+
+it('issues time-limited relay credentials without exposing the permanent key', () => {
+  const secret = randomUUID()
+  const config = iceProvider({
+    STUN_URLS: 'stun:localhost:3478',
+    TURN_URLS: 'turns:localhost:443?transport=tcp',
+    TURN_SECRET: secret,
+    TURN_RELAY_ONLY: 'true',
+  })('alice')
+  const { username, credential } = config.iceServers[1]
+  expect(config.iceTransportPolicy).toBe('relay')
+  expect(Number(username!.split(':')[0]) - Date.now() / 1000).toBeCloseTo(
+    600,
+    -1,
+  )
+  expect(credential).toBe(
+    createHmac('sha1', secret).update(username!).digest('base64'),
+  )
+  expect(JSON.stringify(config)).not.toContain(secret)
+  expect(() => iceProvider({ TURN_URLS: 'turn:host:1234' })).toThrow()
+  expect(() => iceProvider({ STUN_URLS: 'stun:user@host' })).toThrow()
+})
+
+it('authorizes both members, targets one leased socket and rejects stale, oversized and unauthorized signaling', async () => {
+  const http = createServer()
+  const server = new Server(http)
+  const roomId = randomUUID()
+  const users = Array.from({ length: 4 }, () => randomUUID())
+  const sessions = users.map(() => randomUUID())
+  const room: RoomSnapshot = {
+    roomId,
+    status: 'open',
+    hostUserId: users[0],
+    participants: users.slice(0, 3).map((userId, i) => ({
+      userId,
+      username: String(i),
+      online: true,
+      isHost: i === 0,
+    })),
+    maxParticipants: 3,
+  }
+  server.use((s, next) => {
+    s.data.userId = users[s.handshake.auth.index]
+    s.data.activeRoom = roomId
+    if (s.handshake.auth.index === 3) s.data.tokenExpiry = Date.now() - 1
+    next()
+  })
+  server.on('connection', (s) => {
+    s.join(roomId)
+  })
+  registerTransfers(server, async () => room, iceProvider({}))
+  const sockets: Socket[] = []
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = http.address()
+    if (!address || typeof address === 'string')
+      throw new Error('No loopback port')
+    const request = (
+      i: number,
+      event: string,
+      input: unknown,
+    ): Promise<FeatureAck<unknown>> =>
+      sockets[i].timeout(3000).emitWithAck('transfer:' + event, input)
+    for (let index = 0; index < users.length; index++) {
+      const client = io('http://127.0.0.1:' + address.port, {
+        auth: { index },
+        forceNew: true,
+      })
+      sockets.push(client)
+      const reply = await request(index, 'lease', {
+        roomId,
+        session: sessions[index],
+      })
+      expect(reply.ok).toBe(index !== 3)
+    }
+    const delivered = vi.fn<(m: PrivateSignal) => void>(),
+      unexpected = vi.fn()
+    sockets[1].on('transfer:signal', delivered)
+    sockets[2].on('transfer:signal', unexpected)
+    const signal = {
+      version: 1,
+      roomId,
+      session: sessions[0],
+      to: users[1],
+      target: sessions[1],
+      sequence: 1,
+      body: { type: 'connect' },
+    }
+    const send = (update: object = {}) =>
+      request(0, 'signal', { ...signal, ...update })
+    expect((await send()).ok).toBe(true)
+    await vi.waitFor(() =>
+      expect(delivered).toHaveBeenCalledWith({ ...signal, from: users[0] }),
+    )
+    expect((await send()).ok).toBe(false)
+    expect(
+      (await request(3, 'signal', { ...signal, session: sessions[3] })).ok,
+    ).toBe(false)
+    for (const patch of [
+      { from: users[2] },
+      { target: randomUUID() },
+      { session: randomUUID() },
+      { roomId: randomUUID() },
+      { version: 2 },
+      { to: users[3] },
+      {
+        body: {
+          type: 'sdp-offer',
+          sdp: 'x'.repeat(17000),
+          attempt: randomUUID(),
+          restart: false,
+        },
+      },
+    ]) {
+      expect((await send({ sequence: 2, ...patch })).ok).toBe(false)
+    }
+    const ice = () => request(0, 'ice', { roomId, session: sessions[0] })
+    for (let i = 0; i < 12; i++) expect((await ice()).ok).toBe(true)
+    expect((await ice()).ok).toBe(false)
+    const member = server.sockets.sockets.get(sockets[2].id!)!
+    member.data.tokenExpiry = Date.now() + 3000
+    const renew = () => request(2, 'lease', { roomId, session: sessions[2] })
+    const short = await renew()
+    expect(short.ok).toBe(true)
+    if (short.ok) {
+      const remaining = (short.value as { remainingMs: number }).remainingMs
+      expect(remaining).toBeGreaterThan(0)
+      expect(remaining).toBeLessThanOrEqual(3000)
+    }
+    member.data.tokenExpiry = Date.now() - 1
+    expect((await renew()).ok).toBe(false)
+    expect(
+      (await send({ to: users[2], target: sessions[2], sequence: 2 })).ok,
+    ).toBe(false)
+    expect((await request(2, 'ice', { roomId, session: sessions[2] })).ok).toBe(
+      false,
+    )
+    room.participants.splice(1, 1)
+    expect((await send({ sequence: 3 })).ok).toBe(false)
+    room.status = 'expired'
+    expect(
+      (await request(0, 'lease', { roomId, session: sessions[0] })).ok,
+    ).toBe(false)
+    expect(unexpected).not.toHaveBeenCalled()
+    expect(delivered).toHaveBeenCalledTimes(1)
+  } finally {
+    sockets.forEach((s) => s.close())
+    await server.close()
+  }
+})
