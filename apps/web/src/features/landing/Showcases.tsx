@@ -78,13 +78,20 @@ export function SyncPreview() {
     const video = getVideo()
     if (!video.paused) {
       video.pause()
+      setPlaying(false)
       return
     }
     if (video.ended || position >= duration) startAt(0)
     else if (!video.hasAttribute('src') || video.error) startAt(position)
     void video.play().catch((error) => {
-      if (error.name !== 'AbortError') setFailed(true)
+      if (video === media.current && video.paused) {
+        setPlaying(false)
+        if (error.name !== 'AbortError') setFailed(true)
+      }
     })
+    // play() changes paused synchronously. The queued events can arrive after
+    // another click, so render the element's current state on both paths.
+    setPlaying(!video.paused)
   }
   return (
     <div
@@ -110,9 +117,10 @@ export function SyncPreview() {
             onTimeUpdate={({ currentTarget: v }) => {
               if (!v.seeking) setPosition(v.currentTime)
             }}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => {
+            onPlay={(e) => setPlaying(!e.currentTarget.paused)}
+            onPause={(e) => setPlaying(!e.currentTarget.paused)}
+            onEnded={(e) => {
+              if (!e.currentTarget.ended) return
               setPlaying(false)
               setPosition(duration)
             }}

@@ -45,6 +45,10 @@ test('landing demo shares one timeline without starting auth or room traffic', a
   await slider.press('ArrowLeft')
   await expect(demo.locator('time')).toHaveText(['0:23', '0:23'])
   await demo.getByRole('button', { name: 'Play demo' }).click()
+  // The old button label can still be visible before the queued play event.
+  await expect(demo.getByRole('button', { name: 'Pause demo' })).toBeVisible()
+  await expect(demo.locator('video')).toHaveJSProperty('ended', true)
+  await expect(demo.locator('time')).toHaveText(['0:24', '0:24'])
   await expect(demo.getByRole('button', { name: 'Play demo' })).toBeVisible()
   await demo.getByRole('button', { name: 'Play demo' }).click()
   await expect(demo.getByRole('button', { name: 'Pause demo' })).toBeVisible()
