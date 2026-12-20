@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to watching, listening or sharing
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What were you trying to do with other participants?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should it work for the host and other participants?
+  - type: textarea
+    id: impact
+    attributes:
+      label: Local file privacy, accessibility and recovery considerations

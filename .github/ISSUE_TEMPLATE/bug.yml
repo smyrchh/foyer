@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible room, playback or transfer problem
+body:
+  - type: markdown
+    attributes:
+      value: Use SECURITY.md for vulnerabilities. Omit invitations, tokens, network addresses, traces and private media.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction
+      description: Include participant roles and actions in order. Can you reproduce with the bundled train clip?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, OS and commit
+  - type: textarea
+    id: details
+    attributes:
+      label: Relevant details
+      description: Container, codecs, approximate size, direct or relay route, interruption and recovery.
