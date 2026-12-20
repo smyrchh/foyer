@@ -1,3 +1,4 @@
+import { operationLimit } from './rate-limit.js'
 import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
   ClientToServerEvents,
@@ -33,19 +34,8 @@ type PlaybackSocket = Socket<
   AuthData
 >
 type LoadRoom = (roomId: string) => Promise<RoomSnapshot>
-const operationWindow = new Map<string, number[]>()
+const allowOperation = operationLimit(60)
 export const playbackStateStore = new PlaybackStateStore()
-
-function limited(userId: string) {
-  const now = Date.now()
-  const recent = (operationWindow.get(userId) ?? []).filter(
-    (time) => now - time < 60_000,
-  )
-  if (recent.length >= 60) return true
-  recent.push(now)
-  operationWindow.set(userId, recent)
-  return false
-}
 
 function publicError(error: unknown) {
   const code =
@@ -123,7 +113,7 @@ export function registerPlaybackEvents(
       acknowledge: Parameters<ClientToServerEvents['media:select']>[1],
     ) {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
-      if (limited(socket.data.userId))
+      if (!allowOperation(socket.data.userId))
         return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
       if (!parsed.success)
         return report(socket, ack, new PlaybackOperationError('INVALID_MEDIA'))
@@ -165,7 +155,7 @@ export function registerPlaybackEvents(
 
     socket.on('media:ready', async (input, acknowledge) => {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
-      if (limited(socket.data.userId))
+      if (!allowOperation(socket.data.userId))
         return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
       const parsed = mediaReadySchema.safeParse(input)
       if (!parsed.success)
@@ -210,7 +200,7 @@ export function registerPlaybackEvents(
 
     socket.on('playback:command', async (input, acknowledge) => {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {}
-      if (limited(socket.data.userId))
+      if (!allowOperation(socket.data.userId))
         return report(socket, ack, new PlaybackOperationError('RATE_LIMITED'))
       const parsed = playbackCommandSchema.safeParse(input)
       if (!parsed.success)
@@ -240,7 +230,7 @@ export function registerPlaybackEvents(
 
     socket.on('playback:sync', async (input) => {
       const serverReceivedAt = Date.now()
-      if (limited(socket.data.userId)) {
+      if (!allowOperation(socket.data.userId)) {
         socket.emit(
           'room:error',
           publicError(new PlaybackOperationError('RATE_LIMITED')),

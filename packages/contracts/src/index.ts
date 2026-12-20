@@ -127,18 +127,21 @@ export type SubtitleState = {
   participants: Array<{ userId: string; status: SubtitleStatus }>
   revision: number
 }
-export type RoomSnapshot = {
-  roomId: RoomId
-  hostUserId: string
-  participants: Array<{
-    userId: string
-    username: string
-    isHost: boolean
-    online: boolean
-  }>
-  maxParticipants: 3
-  status: 'open' | 'closed' | 'expired'
-}
+export const roomSnapshotSchema = z.object({
+  roomId: roomIdSchema,
+  hostUserId: z.string().uuid(),
+  participants: z.array(z.object({
+    userId: z.string().uuid(),
+    username: usernameSchema,
+    isHost: z.boolean(),
+    online: z.boolean(),
+  })).max(3),
+  maxParticipants: z.literal(3),
+  status: z.enum(['open', 'closed', 'expired']),
+}).refine(({ participants }) =>
+  new Set(participants.map((participant) => participant.userId)).size === participants.length,
+)
+export type RoomSnapshot = z.infer<typeof roomSnapshotSchema>
 export type RoomAck =
   | { ok: true; room: RoomSnapshot }
   | { ok: false; error: { code: string; message: string } }

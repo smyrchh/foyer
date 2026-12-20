@@ -1,3 +1,4 @@
+import { operationLimit } from './rate-limit.js'
 import type {
   ClientToServerEvents,
   RoomAck,
@@ -26,17 +27,7 @@ type RoomSocket = Socket<
   AuthData
 >
 const socketsByMember = new Map<string, Set<string>>()
-const operationWindow = new Map<string, number[]>()
-function allowOperation(userId: string) {
-  const now = Date.now()
-  const recent = (operationWindow.get(userId) ?? []).filter(
-    (timestamp) => now - timestamp < 60_000,
-  )
-  if (recent.length >= 30) return false
-  recent.push(now)
-  operationWindow.set(userId, recent)
-  return true
-}
+const allowOperation = operationLimit(30)
 const key = (roomId: string, userId: string) => `${roomId}:${userId}`
 function remember(roomId: string, socket: RoomSocket) {
   const k = key(roomId, socket.data.userId)
