@@ -108,11 +108,16 @@ export function terminal(status: Status) {
 export class Rate {
   private at = performance.now()
   private base = 0
+  private samples = 0
+  get settled() {
+    return this.samples >= 4
+  }
   speed = 0
   reset(bytes: number) {
     this.at = performance.now()
     this.base = bytes
     this.speed = 0
+    this.samples = 0
   }
   sample(bytes: number) {
     const now = performance.now()
@@ -120,6 +125,7 @@ export class Rate {
     if (bytes < this.base) return this.reset(bytes)
     if (seconds < 0.5) return
     const rate = (bytes - this.base) / seconds
+    this.samples = rate > 0 ? this.samples + 1 : 0
     this.speed = this.speed ? 0.7 * this.speed + 0.3 * rate : rate
     this.at = now
     this.base = bytes

@@ -152,3 +152,64 @@ button.media-transfer:hover {
     gap: 0;
   }
 }
+
+.transfer-toggle progress {
+  position: absolute;
+  bottom: 2px;
+  left: 4px;
+  width: calc(100% - 8px);
+  height: 4px;
+  accent-color: var(--accent);
+}
+.transfer-selection {
+  display: grid;
+  gap: 3px;
+  margin-top: 18px;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+}
+.transfer-selection small,
+.transfer-meta span {
+  color: var(--muted);
+}
+.transfer-meta span {
+  margin-left: auto;
+}
+.transfer-meta {
+  flex-wrap: wrap;
+}
+.transfer-row[data-phase='offered'] [role='status'] {
+  color: var(--accent);
+}
+.transfer-row[data-phase='completed'] [role='status'] {
+  color: var(--ready);
+}
+.transfer-row p {
+  margin: 2px 0;
+}
+.transfer-row p[role='alert'] {
+  color: var(--danger);
+}
+.transfer-drawer .transfer-buttons .primary:enabled {
+  background: var(--accent);
+  border-color: transparent;
+  color: #181210;
+}
+.transfer-drawer .transfer-buttons .primary:enabled:hover {
+  color: #181210;
+  background: #ff9774;
+}
+.transfer-row .transfer-buttons {
+  margin-top: 6px;
+}
+.transfer-drawer .panel-content > header {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  z-index: 1;
+}
+.transfer-row .transfer-buttons button {
+  min-height: 42px;
+}

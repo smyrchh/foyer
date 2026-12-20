@@ -839,3 +839,17 @@ test('cancellation while hashing or verifying cannot publish late work', async (
   await expect(status(b)).toHaveText('Cancelled')
   await expect(button(b, 'Save to device')).toHaveCount(0)
 })
+
+test('recipient departure never silently redirects an offer', async ({
+  room,
+}) => {
+  const [a, b] = await room(3)
+  await drawer(a)
+  const recipient = a.getByLabel('Recipient')
+  await recipient.selectOption({ label: 'To Bob' })
+  await button(b, 'Leave room').click()
+  await expect(recipient).toHaveValue('')
+  await expect(button(a, 'Send file')).toBeDisabled()
+  await recipient.selectOption({ label: 'To Carol' })
+  await expect(button(a, 'Send file')).toBeEnabled()
+})
