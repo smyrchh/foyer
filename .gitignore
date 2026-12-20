@@ -9,3 +9,5 @@ coverage/
 playwright-report/
 test-results/
 *.tsbuildinfo
+/playwright/.cache/
+/blob-report/

@@ -79,7 +79,7 @@ export function parseServerEnvironment(source: Environment = process.env) {
 
   return {
     port: parsePort(source.PORT, production),
-    host: '0.0.0.0',
+    host: nodeEnvironment === 'test' ? '127.0.0.1' : '0.0.0.0',
     webOrigins: resolveWebOrigins(source.WEB_ORIGIN, nodeEnvironment),
     supabaseUrl,
     supabaseSecretKey,

@@ -7,14 +7,21 @@ import type { Page } from '@playwright/test'
 export const MiB = 1024 ** 2
 // Grow a deterministic, playable MP4 with a standards-defined free box.
 // Use sparse files so the fixture generator never allocates the full payload.
-export async function movie(path: string, mib: number, change = false) {
+export async function movie(
+  path: string,
+  mib: number,
+  change = false,
+  source = 'e2e/fixtures/seek-six-minutes.mp4',
+) {
   if (!Number.isSafeInteger(mib) || mib < 1 || mib > 65536)
     throw new RangeError('Use an integer size from 1 to 65536 MiB.')
-  await copyFile(resolve('e2e/fixtures/seek-six-minutes.mp4'), path)
+  await copyFile(resolve(source), path)
   const length = (await stat(path)).size
   const file = await open(path, 'r+')
   try {
     const boxSize = mib * MiB - length
+    if (boxSize < 8)
+      throw new Error('Fixture must be larger than the source clip.')
     const large = boxSize > 0xffffffff
     const header = Buffer.alloc(large ? 16 : 8)
     header.writeUInt32BE(large ? 1 : boxSize)
@@ -23,7 +30,7 @@ export async function movie(path: string, mib: number, change = false) {
     await file.write(header, 0, header.length, length)
     await file.truncate(mib * MiB)
     // Distinct markers make exchanges of otherwise empty blocks detectable.
-    for (let i = 1; i < mib; i++) {
+    for (let i = Math.ceil((length + header.length) / MiB); i < mib; i++) {
       const marker = Buffer.from('Afterhours ' + i)
       await file.write(marker, 0, marker.length, i * MiB)
     }

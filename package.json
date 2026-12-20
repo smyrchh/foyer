@@ -30,7 +30,15 @@
     "test": "npm run build --workspace @afterhours/contracts && npm run test --workspaces --if-present",
     "format": "prettier --write .",
     "dev:web:raw": "npm run dev:raw --workspace @afterhours/web",
-    "dev:server:raw": "npm run dev:raw --workspace @afterhours/server"
+    "dev:server:raw": "npm run dev:raw --workspace @afterhours/server",
+    "dev:fixture": "npm run build --workspace @afterhours/contracts && node --import tsx e2e/fixture-dev.ts",
+    "demo:capture": "npm run build --workspace @afterhours/contracts && AFTERHOURS_CAPTURE=1 playwright test",
+    "test:integration": "npm run build --workspace @afterhours/contracts && npm test --workspace @afterhours/server",
+    "benchmark:transfer": "npm run test:e2e -- e2e/transfers.spec.ts -g 'large MP4|slow receiver'",
+    "build:check": "VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=build-only-placeholder VITE_SOCKET_URL=https://api.example.invalid npm run build",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run typecheck:e2e && npm test && npm run build:check && npm run docs:check && npm run test:e2e",
+    "docs:check": "npm exec --yes --ignore-scripts --package=mermaid@11.12.2 -- node scripts/check-docs.mjs",
+    "format:check": "prettier --check package.json playwright.config.ts scripts e2e/capture.demo.ts e2e/fixture-dev.ts apps/web/src/features/rooms apps/web/src/features/transfers apps/web/src/features/landing apps/server/src/realtime/rate-limit*.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

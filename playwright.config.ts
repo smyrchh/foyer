@@ -1,7 +1,19 @@
 import { defineConfig, devices } from '@playwright/test'
 
 // Only explicitly supplied E2E credentials are accepted. Never load application .env files.
+const capture = process.env.AFTERHOURS_CAPTURE === '1'
 const live = process.env.E2E_SUPABASE_URL
+if (
+  capture &&
+  (live ||
+    process.env.E2E_TURN_URLS ||
+    process.env.E2E_STUN_URLS ||
+    process.env.E2E_TURN_RELAY_ONLY)
+) {
+  throw new Error(
+    'Demo capture requires the default local fixtures and loopback STUN.',
+  )
+}
 if (
   live &&
   (!process.env.E2E_SUPABASE_PUBLISHABLE_KEY ||
@@ -17,7 +29,7 @@ const publicKey = live
   : 'local-e2e-public'
 export default defineConfig({
   testDir: './e2e',
-  testMatch: '**/*.spec.ts',
+  testMatch: capture ? '**/*.demo.ts' : '**/*.spec.ts',
   testIgnore: live ? [] : ['**/database.spec.ts'],
   timeout: 60_000,
   expect: { timeout: 10_000 },

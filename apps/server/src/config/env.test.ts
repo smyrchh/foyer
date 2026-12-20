@@ -28,6 +28,7 @@ describe('Socket.IO web origin configuration', () => {
 
   it('validates the hosting port and exposes a wildcard bind host', () => {
     expect(parseServerEnvironment({ PORT: '10000' }).port).toBe(10000)
+    expect(parseServerEnvironment({ NODE_ENV: 'test' }).host).toBe('127.0.0.1')
     expect(parseServerEnvironment({ PORT: '10000' }).host).toBe('0.0.0.0')
     expect(() => parseServerEnvironment({ PORT: 'invalid' })).toThrow(
       'PORT must be an integer between 1 and 65535',
