@@ -1,4 +1,4 @@
-import { MediaTransfer } from '../transfers/integration'
+import { useLibraryTarget, MediaTransfer } from '../transfers/integration'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -13,6 +13,7 @@ import {
   SkipForward,
   X,
 } from 'lucide-react'
+import {can} from '@afterhours/contracts'
 import type { MusicState, RoomSnapshot } from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import {
@@ -230,6 +231,7 @@ export default function MusicPlayer({
         () => setBlocked(true),
       )
   }, [state, ready, track, connected, tick, offset, enableAttempt, command])
+  useLibraryTarget('audio',file=>load([file],false))
   async function load(files: File[], matchOnly: boolean) {
     if (loading || !files.length) return
     if (!connected || !state) {
@@ -297,7 +299,7 @@ export default function MusicPlayer({
   }
   const actions: Action[] = []
   if (connected && track) {
-    if (ready || state?.playing)
+    if ((blocked || can(room, userId, 'musicPlay')) && (ready || state?.playing))
       actions.push({
         group: 'Music',
         label: state?.playing && !blocked ? 'Pause music' : 'Play music',
@@ -305,7 +307,7 @@ export default function MusicPlayer({
         run: toggle,
       })
     if (ready) {
-      for (const delta of [-5, 5])
+      for (const delta of can(room, userId, 'musicSeek') ? [-5, 5] : [])
         actions.push({
           group: 'Music',
           label:
@@ -332,7 +334,7 @@ export default function MusicPlayer({
         },
       })
     }
-    actions.push({
+    if (can(room, userId, 'skip')) actions.push({
       group: 'Music',
       label: 'Next track',
       run: () => command({ type: 'next' }),
@@ -342,7 +344,7 @@ export default function MusicPlayer({
     <TransportControls
       playing={!!state?.playing && !blocked}
       onToggle={toggle}
-      disabled={!connected || (!state?.playing && !ready)}
+      disabled={(!blocked && !can(room, userId, 'musicPlay')) || !connected || (!state?.playing && !ready)}
     />
   )
   const finished =
@@ -375,6 +377,7 @@ export default function MusicPlayer({
         onEnded={() => {
           if (
             current.current?.playing &&
+            can(room, userId, 'skip') &&
             ready &&
             current.current.trackId === track?.id
           )
@@ -515,7 +518,7 @@ export default function MusicPlayer({
                     </p>
                     <KeycapButton
                       className="button"
-                      disabled={loading}
+                      disabled={loading||!can(room,userId,'add')}
                       onClick={() => pick(false)}
                     >
                       <Plus size={15} /> Add tracks
@@ -531,14 +534,14 @@ export default function MusicPlayer({
                   key={track?.id}
                   position={ready ? position : 0}
                   duration={track?.duration ?? 0}
-                  disabled={!connected || !ready}
+                  disabled={!can(room, userId, 'musicSeek') || !connected || !ready}
                   onSeek={(position) => command({ type: 'seek', position })}
                 />
                 <div className="record-controls">
                   <button
                     title="Shuffle queue order"
                     aria-label="Shuffle queue order"
-                    disabled={!connected || !track}
+                    disabled={!can(room,userId,'shuffle')||!connected || !track}
                     onClick={() => command({ type: 'shuffle' })}
                   >
                     <Shuffle />
@@ -546,7 +549,7 @@ export default function MusicPlayer({
                   <button
                     aria-label="Previous track"
                     title="Previous track"
-                    disabled={!connected || !track}
+                    disabled={!can(room,userId,'skip')||!connected || !track}
                     onClick={() => command({ type: 'previous' })}
                   >
                     <SkipBack />
@@ -555,13 +558,13 @@ export default function MusicPlayer({
                   <button
                     aria-label="Next track"
                     title="Next track"
-                    disabled={!connected || !track}
+                    disabled={!can(room,userId,'skip')||!connected || !track}
                     onClick={() => command({ type: 'next' })}
                   >
                     <SkipForward />
                   </button>
                   <button
-                    disabled={!connected || !track}
+                    disabled={!can(room,userId,'repeat')||!connected || !track}
                     aria-label={'Repeat ' + (state?.repeat ?? 'off')}
                     title={'Repeat ' + (state?.repeat ?? 'off')}
                     aria-pressed={!!state && state.repeat !== 'off'}
@@ -611,7 +614,7 @@ export default function MusicPlayer({
             {!!state?.queue.length && (
               <div className="queue-actions">
                 <button
-                  disabled={loading || !connected || !state}
+                  disabled={!can(room,userId,'add')||loading || !connected || !state}
                   onClick={() => pick(false)}
                 >
                   <Plus size={15} /> Add tracks
@@ -639,7 +642,7 @@ export default function MusicPlayer({
                   aria-current={track?.id === entry.id ? 'true' : undefined}
                 >
                   <button
-                    disabled={!connected}
+                    disabled={!can(room,userId,'skip')||!connected}
                     className="queue-title"
                     title={entry.title}
                     onClick={() => command({ type: 'select', id: entry.id })}
@@ -655,7 +658,7 @@ export default function MusicPlayer({
                     compact
                     asset={{
                       kind: 'audio',
-                      key: entry.id,
+                      key: entry.id,fingerprint:entry.fingerprint,duration:entry.duration,
                       title: entry.title,
                       file: matchesAudio(library.get(entry.fingerprint), entry)
                         ? library.get(entry.fingerprint)?.file
@@ -680,7 +683,7 @@ export default function MusicPlayer({
                   <button
                     aria-label={'Move ' + entry.title + ' up'}
                     title={'Move ' + entry.title + ' up'}
-                    disabled={!connected || !i}
+                    disabled={!can(room,userId,'move')||!connected || !i}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i - 1 })
                     }
@@ -690,7 +693,7 @@ export default function MusicPlayer({
                   <button
                     aria-label={'Move ' + entry.title + ' down'}
                     title={'Move ' + entry.title + ' down'}
-                    disabled={!connected || i === state.queue.length - 1}
+                    disabled={!can(room,userId,'move')||!connected || i === state.queue.length - 1}
                     onClick={() =>
                       command({ type: 'move', id: entry.id, index: i + 1 })
                     }
@@ -698,7 +701,7 @@ export default function MusicPlayer({
                     <ArrowDown />
                   </button>
                   <button
-                    disabled={!connected}
+                    disabled={!can(room,userId,'remove')||!connected}
                     aria-label={'Remove ' + entry.title}
                     title={'Remove ' + entry.title}
                     onClick={() => command({ type: 'remove', id: entry.id })}

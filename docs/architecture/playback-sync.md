@@ -1,6 +1,6 @@
 # One clock, independent decoders
 
-[Server handlers](../../apps/server/src/realtime/playback.ts) serialize room operations. The host supplies intent. A canonical snapshot contains a room and media ID, position in seconds, playing flag, server timestamp, revision and authority session. See [state](../../apps/server/src/services/playback-state.ts) and [recovery](../../apps/server/src/services/playback-recovery.ts).
+[Server handlers](../../apps/server/src/realtime/playback.ts) serialize room operations. The host or a member with the relevant permission supplies intent. A canonical snapshot contains a room and media ID, position in seconds, playing flag, server timestamp, revision and authority session. See [state](../../apps/server/src/services/playback-state.ts) and [recovery](../../apps/server/src/services/playback-recovery.ts).
 
 ```mermaid
 sequenceDiagram
@@ -9,7 +9,7 @@ sequenceDiagram
   participant D as Snapshot RPC
   participant V as Viewer
   H->>S: Seek to 90 seconds
-  S->>S: Validate membership, host and active media
+  S->>S: Validate membership, grants and active media
   S->>D: Compare version and save new state
   alt version accepted
     S-->>H: Acknowledge
@@ -45,13 +45,16 @@ stateDiagram-v2
   Empty --> Paused: Host selects video
   Paused --> Playing: Play
   Playing --> Paused: Pause
+  Playing --> Buffering: Sustained stall in together mode
+  Buffering --> Playing: Holds clear
+  Buffering --> Paused: Stay paused
   Paused --> Paused: Seek
   Playing --> Playing: Seek
   Playing --> Empty: Host removes video
   Paused --> Empty: Host removes video
 ```
 
-These are room states. Buffering, decoder end, autoplay blocking and seeking are local observations. When one viewer buffers the other clocks keep running. A pause can stop the decoder immediately. A seek waits for data unless a different target on the same source supersedes the pending seek after metadata becomes available.
+These are room states. Buffering, decoder end, autoplay blocking and seeking are local observations. The server can pause the group after a sustained stall. Independent mode leaves the other clocks running. See [buffer thresholds and hold expiry](progressive.md). A pause can stop the decoder immediately. A seek waits for data unless a different target on the same source supersedes the pending seek after metadata becomes available.
 
 | Absolute drift | Decoder action when playing |
 | --- | --- |

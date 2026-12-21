@@ -25,8 +25,8 @@ configuration uses `VITE_SUPABASE_URL` and
 `SUPABASE_SECRET_KEY`. A legacy Supabase service-role key environment name is
 accepted by the server for existing local setups.
 
-Before using room actions, apply
-`supabase/migrations/202612070001_room_management.sql` to a Supabase project and
+Before using room actions, apply all [ordered migrations](supabase/migrations) through
+`20261221084204_durable_rooms.sql` to the isolated development database and
 enable Anonymous Sign-ins. The server-side secret must remain private. Room
 tables use RLS and privileged room RPC operations run only through the trusted
 server role. Production deployment setup and migration review are documented
@@ -34,7 +34,7 @@ in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Local peer transfers
 
-Use the repository Node version, run `npm ci` and start both apps as above with all current migrations applied. No migration is added for transfers. Open two independent authenticated profiles on localhost. A normal tab and another tab in the same profile usually share an identity. Use HTTPS on different devices. Select the transfer arrows beside Invite, choose a recipient, send a file and accept it in the second profile.
+Use the repository Node version, run `npm ci` and start both apps as above with all current migrations applied. Persistent rooms store offer metadata. Byte ranges and files stay on the device. Open two independent authenticated profiles on localhost. A normal tab and another tab in the same profile usually share an identity. Use HTTPS on different devices. Select the transfer arrows beside Invite, choose a recipient, send a file and accept it in the second profile.
 
 The default app has no external ICE service. Configure STUN for tests across networks and optional TURN for restrictive NATs as described in [deployment](docs/DEPLOYMENT.md). Restart Node after changing those server settings. Web limits are build inputs. Keep TURN secrets out of web environment files. Use [the local test suite](TESTING.md) for a disposable loopback STUN setup.
 

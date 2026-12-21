@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 import type { Server } from 'socket.io'
 import {
+  can,
   leaseMs,
   transferLeaseSchema,
   transferSignalSchema,
@@ -69,6 +70,7 @@ export function registerTransfers(
   io: Events,
   load: (id: string) => Promise<RoomSnapshot>,
   config: ReturnType<typeof iceProvider>,
+  record?: (uid: string, rid: string, input: object) => Promise<unknown>,
 ) {
   const members = new Map<string, Binding>()
   const windows = new Map<
@@ -233,6 +235,17 @@ export function registerTransfers(
             recipient.session !== target
           )
             return ack(denied)
+          if (data.body.type === 'offer') {
+            if (!can(room, uid, 'offer')) return ack(denied)
+            if (room.persistent)
+              await record?.(uid, roomId, {
+                action: 'file',
+                file: data.body.file,
+                version: room.version,
+              })
+            if (!joined(roomId) || bound(roomId, to) !== recipient)
+              return ack(denied)
+          }
           sender.sequence = sequence
           io.to(recipient.socketId).emit('transfer:signal', {
             ...data,

@@ -1,3 +1,4 @@
+import { rangeInput, type RangeReader } from './range-source'
 import {
   BlobSource,
   Input,
@@ -34,11 +35,12 @@ async function describe(t: InputTrack) {
 }
 
 export async function inspect(
-  file: File,
+  file: File | RangeReader,
   signal: AbortSignal,
 ): Promise<Inspection> {
   signal.throwIfAborted()
-  const input = openLocal(file)
+  const input =
+    file instanceof File ? openLocal(file) : rangeInput(file, signal)
   const stop = () => input.dispose()
   signal.addEventListener('abort', stop, { once: true })
   try {
@@ -67,8 +69,9 @@ export async function inspect(
         channels: await t.getNumberOfChannels(),
         sampleRate: await t.getSampleRate(),
       })
-    const captions =
-      container === 'mp4'
+    const captions = !(file instanceof File)
+      ? []
+      : container === 'mp4'
         ? await mp4Captions(file, signal)
         : (await inspectMatroska(file, signal))
             .filter((t) => t.type === 'subtitle')

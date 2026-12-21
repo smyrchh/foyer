@@ -1,3 +1,4 @@
+import { can } from '@afterhours/contracts'
 import { useEffect, useState, useRef, useLayoutEffect } from 'react'
 import { ArrowRightLeft, FilePlus2, X } from 'lucide-react'
 import { KeycapButton } from '../../components/ui/KeycapButton'
@@ -17,8 +18,12 @@ function Drawer({ m }: { m: TransferManager }) {
   useEffect(() => {
     if (!peer && solePeer) setPeer(solePeer)
   }, [peer, solePeer])
-  const recipient = peers.find((p) => p.userId === peer)
+  const recipients = peers.filter((p) => p.userId === peer || peer === 'all')
+  const allowed = can(m.room, m.self, 'offer')
+  const recipient =
+    allowed && recipients.length > 0 && (peer !== 'all' || peers.length > 1)
   const asset = m.catalog.assets.get(m.selected)
+  const copy = asset?.fingerprint && m.match(asset.fingerprint)
   const matched =
     asset &&
     m.tasks.some(
@@ -61,6 +66,26 @@ function Drawer({ m }: { m: TransferManager }) {
               Keep both tabs open. Only accept files from people you trust. A
               peer connection can reveal your network address.
             </p>
+            {m.room.persistent && allowed && (
+              <small>
+                Members can see offered filenames, sizes and hashes in room
+                history.
+              </small>
+            )}
+            {m.draft && (
+              <button
+                className="button"
+                disabled={!recipient}
+                onClick={() => {
+                  const file = m.draft!
+                  recipients.forEach((r) => m.send(r.userId, file))
+                  m.draft = undefined
+                  m.changed()
+                }}
+              >
+                Share {m.draft.name}
+              </button>
+            )}
             {asset?.file && (
               <div className="transfer-selection">
                 <small>
@@ -70,15 +95,20 @@ function Drawer({ m }: { m: TransferManager }) {
               </div>
             )}
             <div className="transfer-compose">
-              {peers.length ? (
+              {!allowed ? (
+                <p>Room settings restrict file offers.</p>
+              ) : peers.length ? (
                 <select
                   aria-label="Recipient"
-                  value={recipient?.userId ?? ''}
+                  value={recipient ? peer : ''}
                   onChange={(e) => setPeer(e.target.value)}
                 >
                   <option disabled value="">
                     {peer ? 'Choose another recipient' : 'Choose a recipient'}
                   </option>
+                  {peers.length > 1 && (
+                    <option value="all">Everyone here ({peers.length})</option>
+                  )}
                   {peers.map((p) => (
                     <option key={p.userId} value={p.userId}>
                       To {p.username}
@@ -98,9 +128,11 @@ function Drawer({ m }: { m: TransferManager }) {
                   if (
                     file &&
                     recipient &&
-                    m.others.some((p) => p.userId === peer)
+                    recipients.every((r) =>
+                      m.others.some((p) => p.userId === r.userId),
+                    )
                   )
-                    m.send(peer, file)
+                    recipients.forEach((r) => m.send(r.userId, file))
                   e.target.value = ''
                 }}
               />
@@ -112,6 +144,14 @@ function Drawer({ m }: { m: TransferManager }) {
                 Send file
               </button>
             </div>
+            {asset && !asset.file && copy && !matched && (
+              <button
+                className="button"
+                onClick={() => void m.reuse(copy, asset.key)}
+              >
+                Use device copy · {copy.file.name}
+              </button>
+            )}
             {asset && (asset.file || !matched) && (
               <div className="transfer-buttons">
                 {asset.file ? (
@@ -120,7 +160,9 @@ function Drawer({ m }: { m: TransferManager }) {
                     disabled={!recipient}
                     onClick={() => {
                       if (asset.file && recipient)
-                        m.send(recipient.userId, asset.file, asset)
+                        recipients.forEach((r) =>
+                          m.send(r.userId, asset.file!, asset),
+                        )
                     }}
                   >
                     Send {asset.kind} · {asset.title}
@@ -170,9 +212,9 @@ function Drawer({ m }: { m: TransferManager }) {
               <p>No transfers yet. Share a file here or from Watch or Music.</p>
             )}
             <p>
-              Received files stay in this browser for up to 7 days after last
-              use. Save a copy before leaving the room. Browser storage can be
-              cleared sooner.
+              Unpinned copies default to 7 days without use. Keep or export
+              downloads from Device library. Your browser may clear storage
+              sooner.
             </p>
           </>
         )}

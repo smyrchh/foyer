@@ -79,7 +79,7 @@ let queue = Promise.resolve()
 self.onmessage = ({
   data: { job, id },
 }: MessageEvent<{ job: DiskJob; id: number }>) => {
-  queue = queue.then(async () => {
+  const process = async () => {
     let last = 0
     try {
       const value = await execute(job, (progress) => {
@@ -102,5 +102,9 @@ self.onmessage = ({
               : 'Cannot access browser storage. Check free space and close duplicate tabs.',
       })
     }
-  })
+  }
+  // Read only committed ranges. A positional sync read can run between
+  // digest awaits during the final scan without moving its read cursor.
+  if (job.op === 'read') void process()
+  else queue = queue.then(process)
 }

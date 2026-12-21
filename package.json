@@ -34,6 +34,8 @@
     "dev:fixture": "npm run build --workspace @afterhours/contracts && node --import tsx e2e/fixture-dev.ts",
     "demo:capture": "npm run build --workspace @afterhours/contracts && AFTERHOURS_CAPTURE=1 playwright test",
     "test:integration": "npm run build --workspace @afterhours/contracts && npm test --workspace @afterhours/server",
+    "test:database": "node scripts/test-database.mjs",
+    "benchmark:progressive": "npm run test:e2e -- e2e/transfers.spec.ts -g 'progressive '",
     "benchmark:transfer": "npm run test:e2e -- e2e/transfers.spec.ts -g 'large MP4|slow receiver'",
     "build:check": "VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=build-only-placeholder VITE_SOCKET_URL=https://api.example.invalid npm run build",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run typecheck:e2e && npm test && npm run build:check && npm run docs:check && npm run test:e2e",

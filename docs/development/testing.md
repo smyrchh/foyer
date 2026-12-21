@@ -16,6 +16,8 @@ npm run verify
 | `npm run test:integration` | Server workspace subset, including [playback](../../apps/server/src/realtime/playback.test.ts) and [private signaling](../../apps/server/src/realtime/transfers.test.ts) |
 | `npm run build:check` | Production compilation with inert HTTPS settings. Never publish that output. |
 | `npm run docs:check` | Relative Markdown and HTML paths, simple heading fragments and Mermaid rendering using Chromium and pinned Mermaid from npm cache. External link availability is separate. |
+| `npm run test:database` | Create an isolated PostgreSQL cluster, apply every migration and run [durable room assertions](../../supabase/tests/durable.sql). Requires local PostgreSQL binaries on PATH. |
+| `npm run benchmark:progressive` | Two real Chromium peers, delayed disk writes, interrupted transport, a missing-range seek, exact export and a separate paced channel. See [measurements](measurements.md). |
 | `npm run test:e2e` | Chromium, real application and loopback fixture with serial tests. No hosted keys needed. |
 | `npm run test:e2e:local` | Alternate run against isolated local Supabase including [database checks](../../e2e/database.spec.ts) |
 | `npm run demo:capture` | Overwrite the [gallery](../demo.md) with new captures. Requires FFmpeg with libx264. |
@@ -28,4 +30,4 @@ npm run benchmark:transfer
 E2E_TRANSFER_MIB=2048 npm run benchmark:transfer -- --trace off
 ```
 
-Allow several times the file size for downloads, OPFS and profile data. The large run generates a deterministic MP4 with a sparse free box. It tests byte delivery and bounded application memory, not decoding a two-hour movie. See [measurements](measurements.md), [network and relay procedures](../../TESTING.md#resumable-transfers) and [fixture generation](../../e2e/README.md). Treat Playwright traces and failure artifacts as sensitive. They can contain sessions, names, SDP and file paths. CI runs the default fixture suite. It does not exercise real RLS or publish anything.
+Allow several times the file size for downloads, OPFS and profile data. The large run generates a deterministic MP4 with a sparse free box. It tests byte delivery and bounded application memory, not decoding a two-hour movie. See [measurements](measurements.md), [network and relay procedures](../../TESTING.md#resumable-transfers) and [fixture generation](../../e2e/README.md). Treat Playwright traces and failure artifacts as sensitive. They can contain sessions, names, SDP and file paths. CI runs the default fixture suite. CI also runs the isolated PostgreSQL test with stub Auth roles. Full Supabase Auth and PostgREST require the separate local stack.

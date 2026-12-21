@@ -125,6 +125,24 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     ]) {
       expect((await send({ sequence: 2, ...patch })).ok).toBe(false)
     }
+    room.grants = []
+    const offer = {
+      ...signal,
+      session: sessions[2],
+      body: {
+        type: 'offer',
+        transferId: randomUUID(),
+        token: randomUUID(),
+        file: {
+          name: 'a.mp4',
+          size: 20,
+          hash: 'a'.repeat(64),
+          blockSize: 1048576,
+        },
+      },
+    }
+    expect((await request(2, 'signal', offer)).ok).toBe(false)
+    delete room.grants
     const ice = () => request(0, 'ice', { roomId, session: sessions[0] })
     for (let i = 0; i < 12; i++) expect((await ice()).ok).toBe(true)
     expect((await ice()).ok).toBe(false)

@@ -1,5 +1,9 @@
 import type { Recipe } from './plan'
-export type Job = { file: File; recipe: Recipe; position: number }
+export type Job = {
+  file: File | import('./range-source').Remote
+  recipe: Recipe
+  position: number
+}
 export type Fragment =
   | { type: 'start'; offset: number }
   | { type: 'bytes'; data: ArrayBuffer }

@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import type { RoomSnapshot } from '@afterhours/contracts'
+import { can, type RoomSnapshot } from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import type { Asset } from './catalog'
 import { TransferManager } from './manager'
@@ -66,6 +66,21 @@ export function useTransfers() {
   return m
 }
 
+export function useLibraryTarget(
+  kind: Asset['kind'],
+  open: (file: File) => Promise<void> | void,
+) {
+  const manager = useContext(Context)
+  const latest = useRef(open)
+  latest.current = open
+  useEffect(() => {
+    if (!manager) return
+    manager.catalog.local.set(kind, (file) => latest.current(file))
+    return () => {
+      manager.catalog.local.delete(kind)
+    }
+  }, [manager, kind])
+}
 export function useTransferAsset(asset: Asset | null) {
   const m = useContext(Context)
   const ref = useRef(asset)
@@ -74,10 +89,11 @@ export function useTransferAsset(asset: Asset | null) {
     if (m && asset)
       return m.catalog.register({
         ...asset,
+        watch: asset.watch ? (task) => ref.current?.watch?.(task) : undefined,
         open: (file) =>
           ref.current?.key === asset.key ? ref.current.open(file) : undefined,
       })
-  }, [m, asset?.key, asset?.file, asset?.title])
+  }, [m, asset?.key, asset?.file, asset?.title, !!asset?.watch])
 }
 
 export function MediaTransfer({
@@ -89,13 +105,15 @@ export function MediaTransfer({
 }) {
   useTransferAsset(asset)
   const m = useTransfers()
-  if (!m || m.issue) return null
+  if (!m || m.issue || (asset.file && !can(m.room, m.self, 'offer')))
+    return null
   const task = m.tasks.find(
     (t) =>
       !t.sending &&
       t.m.file.media?.key === asset.key &&
       (!terminal(t.status) || t.status === 'completed'),
   )
+  const copy = asset.fingerprint && m.match(asset.fingerprint)
   const label = asset.file
     ? 'Share ' + asset.kind
     : task
@@ -107,8 +125,11 @@ export function MediaTransfer({
             ' · ' +
             Math.floor((100 * task.bytes) / task.m.file.size) +
             '%'
-      : 'Request ' + asset.kind
-  if (!asset.file && !task && !m.catalog.owners(asset.key).length) return null
+      : copy
+        ? 'Use device copy'
+        : 'Request ' + asset.kind
+  if (!copy && !asset.file && !task && !m.catalog.owners(asset.key).length)
+    return null
   return (
     <button
       type="button"

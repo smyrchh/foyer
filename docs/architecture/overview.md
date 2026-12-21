@@ -31,7 +31,7 @@ flowchart LR
 | Room admission, lease, host | PostgreSQL through the room service | Unexpired rows, subject to lease reconciliation |
 | Video, captions and timeline | Node orders commands and saves versioned snapshots | Selected metadata, timeline and revisions |
 | Online status, media readiness | Current sockets and reported decoder state | Rejoin and report again |
-| Music queue and listening clock | Server process | Rebuild the queue after a server restart |
+| Music queue and listening clock | Server process and persistent-room music JSON | Temporary queues reset. Persistent rooms restore tracks, ordering, position and repeat mode |
 | Transfer consent and verified ranges | Each browser, scoped to room and identity | Local manifests and blocks while retained |
 | Volume, decoder, subtitle rendering | Browser | Preferences where stored. File handles must be restored separately |
 

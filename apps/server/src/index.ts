@@ -40,9 +40,37 @@ io.use(async (socket, next) => {
   }
   next()
 })
+// A refreshed Supabase token creates a replacement socket. Expire the old
+// authenticated connection even if a suspended tab missed the refresh.
+io.on('connection', (socket) => {
+  const expiry: number | undefined = socket.data.tokenExpiry
+  if (!expiry) return
+  const expire = () => {
+    socket.emit('room:error', {
+      code: 'SESSION_EXPIRED',
+      message: 'Your session expired. Refresh to reconnect.',
+    })
+    socket.disconnect(true)
+  }
+  const timeout = setTimeout(
+    expire,
+    Math.min(2147483647, Math.max(0, expiry - Date.now())),
+  )
+  socket.once('disconnect', () => clearTimeout(timeout))
+})
 registerRoomEvents(io)
-registerTransfers(io, roomManagement.snapshot, iceProvider(process.env))
-registerMusicEvents(io, roomManagement.snapshot)
+registerTransfers(
+  io,
+  roomManagement.snapshot,
+  iceProvider(process.env),
+  roomManagement.manage,
+)
+registerMusicEvents(
+  io,
+  roomManagement.snapshot,
+  undefined,
+  roomManagement.manage,
+)
 const recovery = new PlaybackRecovery(
   supabaseAdmin,
   playbackStateStore,

@@ -20,6 +20,11 @@ export const manifestSchema = z
     token: id,
     direction: z.enum(['send', 'receive']),
     file: fileOfferSchema,
+    fingerprint: sha256Schema.optional(),
+    pinned: z.boolean().optional(),
+    retainDays: z.union([z.literal(2), z.literal(7), z.literal(30)]).optional(),
+    duration: z.number().positive().optional(),
+    received: z.number().positive().optional(),
     created: z.number().int().positive(),
     touched: z.number().int().positive(),
     phase: z.enum([
@@ -38,13 +43,14 @@ const day = 86400000
 export const storageLock = (self: string, room: string) =>
   'transfers:' + room + ':' + self
 export const expired = (m: Manifest, now = Date.now()) =>
+  !m.pinned &&
   now - m.touched >
-  (m.phase === 'completed'
-    ? 7
-    : m.phase === 'accepted' || m.phase === 'paused'
-      ? 2
-      : 1) *
-    day
+    (m.phase === 'completed'
+      ? (m.retainDays ?? 7)
+      : m.phase === 'accepted' || m.phase === 'paused'
+        ? 2
+        : 1) *
+      day
 
 const openDB = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
@@ -110,19 +116,71 @@ async function folder() {
     { create: true },
   )
 }
-export async function removeManifest(m: Manifest) {
-  if (m.direction === 'receive') {
-    try {
-      await (await folder()).removeEntry(m.key)
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'NotFoundError'))
-        throw err
-    }
-  }
-  await transaction('readwrite', (files, blocks) => {
-    blocks.delete(keys(m.key))
-    return files.delete(m.key)
+export function holdFile(key: string, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    void navigator.locks
+      .request('media:' + key, { mode: 'shared', signal }, async () => {
+        signal.throwIfAborted()
+        resolve()
+        await new Promise<void>((release) =>
+          signal.addEventListener('abort', () => release(), { once: true }),
+        )
+      })
+      .catch(reject)
   })
+}
+export async function library(self: string) {
+  const values = await transaction('readonly', (files) => files.getAll())
+  return values
+    .flatMap((v) => {
+      const m = manifestSchema.safeParse(v).data
+      return m?.self === self &&
+        m.direction === 'receive' &&
+        !['pending', 'rejected'].includes(m.phase)
+        ? [m]
+        : []
+    })
+    .sort((a, b) => b.touched - a.touched)
+}
+export async function touchCopy(m: Manifest) {
+  await navigator.locks.request(
+    storageLock(m.self, m.room),
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) return
+      const current = manifestSchema.safeParse(
+        await transaction('readonly', (files) => files.get(m.key)),
+      ).data
+      if (
+        current?.self === m.self &&
+        current.room === m.room &&
+        current.phase === 'completed'
+      )
+        await checkpoint(current)
+    },
+  )
+}
+export async function removeManifest(m: Manifest) {
+  return navigator.locks.request(
+    'media:' + m.key,
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock)
+        throw new Error('File in use. Close playback or leave the room first.')
+      if (m.direction === 'receive') {
+        try {
+          await (await folder()).removeEntry(m.key)
+        } catch (err) {
+          if (!(err instanceof DOMException && err.name === 'NotFoundError'))
+            throw err
+        }
+      }
+      await transaction('readwrite', (files, blocks) => {
+        blocks.delete(keys(m.key))
+        return files.delete(m.key)
+      })
+    },
+  )
 }
 export async function storedFile(m: Manifest) {
   if (m.direction !== 'receive' || m.phase !== 'completed')

@@ -20,8 +20,25 @@ export const usernameSchema = z.string().trim().min(1).max(32)
 export type RoomId = z.infer<typeof roomIdSchema>
 export type Username = z.infer<typeof usernameSchema>
 
-export const roomCreateSchema = z.object({ username: usernameSchema })
+import {
+  grantsSchema,
+  nameSchema,
+  policySchema,
+  type Settings,
+  type Members,
+  type Profile,
+  type bufferReportSchema,
+} from './rooms.js'
+import { fileOfferSchema } from './transfers.js'
+export * from './rooms.js'
+export const roomCreateSchema = z.object({
+  username: usernameSchema,
+  name: nameSchema.optional(),
+  persistent: z.boolean().optional(),
+  grants: grantsSchema.optional(),
+})
 export const roomJoinSchema = z.object({
+  invite: roomIdSchema.optional(),
   roomId: roomIdSchema,
   username: usernameSchema,
 })
@@ -113,8 +130,7 @@ export const subtitleReadySchema = z
 export type RoomCreateInput = z.infer<typeof roomCreateSchema>
 export type RoomJoinInput = z.infer<typeof roomJoinSchema>
 export type LocalMediaMetadata = z.infer<typeof localMediaSchema>
-export type MediaParticipantStatus =
-  z.infer<typeof mediaReadySchema>['status']
+export type MediaParticipantStatus = z.infer<typeof mediaReadySchema>['status']
 export type PlaybackCommandInput = z.infer<typeof playbackCommandSchema>
 export type SubtitleMetadata = z.infer<typeof subtitleMetadataSchema>
 export type SubtitleStatus =
@@ -131,6 +147,15 @@ export const roomSnapshotSchema = z
   .object({
     roomId: roomIdSchema,
     hostUserId: z.string().uuid(),
+    persistent: z.boolean().optional(),
+    ownerId: roomIdSchema.optional(),
+    name: nameSchema.optional(),
+    grants: grantsSchema.optional(),
+    policy: policySchema.optional(),
+    version: z.number().int().nonnegative().optional(),
+    locked: z.boolean().optional(),
+    history: z.array(localMediaSchema).max(20).optional(),
+    files: z.array(fileOfferSchema).max(20).optional(),
     participants: z
       .array(
         z.object({
@@ -168,6 +193,7 @@ export type PlaybackState = {
   roomId: RoomId
   mediaId: string | null
   positionSeconds: number
+  buffering?: boolean
   isPlaying: boolean
   revision: number
   updatedAt: number
@@ -185,6 +211,15 @@ export type FeatureAck<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: string; message: string } }
 export interface ClientToServerEvents {
+  profile: (
+    username: string | null,
+    ack: (response: FeatureAck<Profile>) => void,
+  ) => void
+  'room:settings': (
+    input: Settings,
+    ack: (response: FeatureAck<{ invite?: string; members?: Members }>) => void,
+  ) => void
+  'playback:buffer': (input: z.infer<typeof bufferReportSchema>) => void
   'transfer:lease': (
     input: TransferLease,
     ack: (result: FeatureAck<LeaseGrant>) => void,

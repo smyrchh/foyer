@@ -1,3 +1,4 @@
+import { can } from '@afterhours/contracts'
 import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
   ClientToServerEvents,
@@ -66,7 +67,8 @@ async function authorize(
   if (!socket.rooms.has(roomId)) throw new SubtitleOperationError('NOT_IN_ROOM')
   const room = await loadRoom(roomId)
   if (
-    !socket.rooms.has(roomId) || room.status !== 'open' ||
+    !socket.rooms.has(roomId) ||
+    room.status !== 'open' ||
     !room.participants.some(
       (participant) => participant.userId === socket.data.userId,
     )
@@ -109,7 +111,8 @@ export function registerSubtitleEvents(
       try {
         await transact(parsed.data.roomId, socket.data.userId, async () => {
           const room = await authorize(socket, parsed.data.roomId, loadRoom)
-          if (room.hostUserId !== socket.data.userId)
+          const right = 'subtitles'
+          if (!can(room, socket.data.userId, right))
             throw new SubtitleOperationError('NOT_HOST')
           const state = store.select(
             room,
@@ -117,7 +120,13 @@ export function registerSubtitleEvents(
             parsed.data.subtitle,
           )
           if (!state) throw new SubtitleOperationError('SUBTITLE_NOT_CURRENT')
-          await recovery?.save(room.roomId, socket.data.userId)
+          await recovery?.save(
+            room.roomId,
+            socket.data.userId,
+            room.hostUserId === socket.data.userId,
+            room.version,
+            right,
+          )
           io.to(room.roomId).emit('subtitle:state', state)
           ack({ ok: true, value: state })
         })

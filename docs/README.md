@@ -12,6 +12,8 @@
 6. [Database](architecture/database.md) maps tables, grants, RPCs and transaction boundaries.
 7. [Security](architecture/security.md) describes trust, metadata and resource limits.
 
+See [progressive playback](architecture/progressive.md) and [ADR 0009](decisions/0009-durable-membership-and-progressive-originals.md) for verified reads, personal storage and the room lifetime model.
+
 ## References
 
 - [Main architecture reference](../ARCHITECTURE.md) and [product behavior](../FEATURES.md)

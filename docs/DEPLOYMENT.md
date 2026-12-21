@@ -20,11 +20,11 @@ GitHub main --> production builds; other branches --> previews/CI
 
 The browser has only the Supabase project URL and publishable key. Socket.IO
 validates Supabase access tokens on the server. `SUPABASE_SECRET_KEY` stays in
-Render and is never prefixed with `VITE_`. PostgreSQL stores room metadata, membership leases, and versioned media playback recovery snapshots. The Node process still validates and orders live playback commands; accepted host changes are checkpointed through server-only compare-and-swap RPCs, with a 30-second checkpoint while playing. A process restart recovers media identity, subtitle selection metadata, playback revision, and projected position. Presence, readiness, local files, subtitle bytes/cues, and object URLs remain transient. Each browser must reselect local media after a page refresh. No media upload, Redis adapter, or distributed live event system is used.
+Render and is never prefixed with `VITE_`. PostgreSQL stores profiles, visits, leases, room settings, media history, persistent queues and versioned playback snapshots. The Node process still validates and orders live playback commands; accepted video commands are checkpointed through server-only compare-and-swap RPCs, with a 30-second checkpoint while playing. A process restart recovers media identity, subtitle selection metadata, playback revision, and projected position. Presence, readiness, local files, subtitle bytes/cues, and object URLs remain transient. After a refresh, reselect external media or use a matching retained device copy. No media upload, Redis adapter, or distributed live event system is used.
 
 ## Applying playback recovery migrations
 
-Check that the target project has the [complete migration history](../supabase/migrations) before deploying the matching backend. The snapshot table uses RLS and server-only RPCs. The Render service role is the intended caller. This overhaul does not add a migration. Handle any missing schema changes separately after reviewing the target and SQL.
+Check that the target project has the [complete migration history](../supabase/migrations) before deploying the matching backend. The snapshot table uses RLS and server-only RPCs. The Render service role is the intended caller. Apply [durable rooms](../supabase/migrations/20261221084204_durable_rooms.sql) after the previous five migrations before updating the server and then the frontend. No new credentials are needed. Drain old servers before enabling persistent rooms. Older versions cannot enforce permission presets. Avoid deleting anonymous users who own rooms. Deleting an owner cascades to the room. Handle any missing schema changes separately after reviewing the target and SQL.
 
 ## Runtime and workspace commands
 

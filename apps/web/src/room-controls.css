@@ -450,3 +450,52 @@ input[type='range']:hover::-webkit-slider-thumb {
     padding-inline: 6px;
   }
 }
+.room-options summary,
+.device-library summary {
+  cursor: pointer;
+  padding: 7px 0;
+  color: var(--muted);
+}
+.room-options small,
+.device-library small {
+  color: var(--muted);
+}
+.room-options fieldset {
+  display: grid;
+  gap: 7px;
+}
+.room-visit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: 10px 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.room-visit small {
+  flex: none;
+}
+.room-options summary:hover,
+.room-visit:hover strong {
+  color: var(--accent);
+}
+.lobby-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 580px) {
+  .lobby-actions .transfer-toggle {
+    width: 32px;
+  }
+  .lobby-actions .button {
+    padding-inline: 6px;
+  }
+  .lobby-actions .connection {
+    display: none;
+  }
+}

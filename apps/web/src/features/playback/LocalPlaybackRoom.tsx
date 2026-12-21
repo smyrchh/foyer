@@ -1,4 +1,8 @@
-import { MediaTransfer } from '../transfers/integration'
+import {useBufferReports} from './useBufferReports'
+import {can} from '@afterhours/contracts'
+import type {Task} from '../transfers/task'
+import {ProgressiveStatus} from './ProgressiveStatus'
+import { useLibraryTarget, MediaTransfer } from '../transfers/integration'
 import {
   useCallback,
   useEffect,
@@ -135,7 +139,12 @@ export default function LocalPlaybackRoom({
   roomActions = [],
   onFocusModeChange,
 }: Props) {
-  const isHost = room.hostUserId === userId
+  const maySelect = can(room, userId, 'video')
+  const mayRemove = can(room, userId, 'removeVideo')
+  const mayPlay = can(room, userId, 'play')
+  const maySeek = can(room, userId, 'seek')
+  const progressiveRef = useRef<Task | null>(null)
+  const [watching,setWatching]=useState<Task|null>(null)
   const previousHost = useRef(room.hostUserId)
   const [hostChanged, setHostChanged] = useState(false)
   useEffect(() => {
@@ -518,6 +527,7 @@ export default function LocalPlaybackRoom({
 
   const releaseLocalVideo = useCallback(() => {
     // Fence async inspection, decoder events and command acknowledgements first.
+    progressiveRef.current=null;setWatching(null)
     objectUrlRef.current = null
     fileRef.current = null
     localMetadataRef.current = null
@@ -575,7 +585,7 @@ export default function LocalPlaybackRoom({
   }, [])
 
   function removeShared(id: string) {
-    if (removal.current || !isHost || !socket.connected) return
+    if (removal.current || !mayRemove || !socket.connected) return
     removal.current = id
     setRemoving(true)
     setConfirmId(null)
@@ -667,7 +677,7 @@ export default function LocalPlaybackRoom({
       if (oldMediaId && next.media?.mediaId !== oldMediaId) {
         cancelRemoval()
         setSubtitleState(null)
-        if (!next.media) {
+        if (!next.media||progressiveRef.current) {
           releaseLocalVideo()
         } else {
           pending.current = null
@@ -783,16 +793,18 @@ export default function LocalPlaybackRoom({
   ])
 
   useEffect(() => {
-    if (isHost || !mediaState?.media) return
+    if (!mediaState?.media || (maySelect && !preparedSelectionRef.current)) return
     reconcileLocalFile(mediaState)
-  }, [isHost, localMetadata, localStatus, mediaState, reconcileLocalFile])
+  }, [maySelect, localMetadata, localStatus, mediaState, reconcileLocalFile])
 
+  useLibraryTarget('video',file=>chooseFile(file))
   async function chooseFile(
     selected: File | undefined,
     forceRemux = false,
     audioId?: number,
   ) {
     if (!selected || removal.current) return
+    if(progressiveRef.current)releaseLocalVideo()
     processing.current?.abort()
     const controller = new AbortController()
     processing.current = controller
@@ -962,7 +974,7 @@ export default function LocalPlaybackRoom({
     try {
       const currentMedia = mediaStateRef.current?.media
       if (
-        isHost &&
+        maySelect &&
         localRetryUrl.current !== url &&
         !(currentMedia && mediaMatches(metadata, currentMedia))
       ) {
@@ -1005,13 +1017,13 @@ export default function LocalPlaybackRoom({
     }
   }
 
-  // A host can finish reading a local file before the first recovery
+  // A member can finish reading a local file before the first recovery
   // snapshot. Only decide whether this replaces the room film after hydration.
   useEffect(() => {
-    if (isHost && localMetadata && file && objectUrl && mediaState &&
+    if (maySelect && localMetadata && file && objectUrl && mediaState &&
         !preparedSelectionRef.current && playerCanPlayRef.current)
       void publishPreparedMedia(localMetadata, file, objectUrl)
-  }, [isHost, localMetadata, file, objectUrl, mediaState])
+  }, [maySelect, localMetadata, file, objectUrl, mediaState])
 
   async function onMetadataLoaded(event: SyntheticEvent<HTMLVideoElement>) {
     const video = event.currentTarget
@@ -1080,7 +1092,7 @@ export default function LocalPlaybackRoom({
   async function sendPlaybackCommand(action: Command['action'], positionSeconds: number) {
     const mediaId = mediaStateRef.current?.media?.mediaId
     const canonical = playbackRef.current
-    if (removal.current || !isHost || !mediaId || !canonical || !socket.connected || !hydrated.current ||
+    if (removal.current || !(action==='seek'?maySeek:mayPlay) || !mediaId || !canonical || !socket.connected || !hydrated.current ||
         localStatusRef.current !== 'ready' || canonical.mediaId !== mediaId) return
     const command = { action, positionSeconds }
     const active = pending.current
@@ -1158,6 +1170,7 @@ export default function LocalPlaybackRoom({
       return
     }
     if (status==='error')return
+    if(progressiveRef.current&&!playerCanPlayRef.current)return
     if (!playerCanPlayRef.current && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       if (codecTimeoutRef.current !== null) window.clearTimeout(codecTimeoutRef.current)
       codecTimeoutRef.current=null
@@ -1166,7 +1179,7 @@ export default function LocalPlaybackRoom({
       const metadata=localMetadataRef.current
       const selected=fileRef.current
       if(metadata && selected) void publishPreparedMedia(metadata,selected,video.src)
-      if(!isHost)reconcileLocalFile(mediaStateRef.current)
+      if(!maySelect)reconcileLocalFile(mediaStateRef.current)
     }
     if (deferred.current && !video.ended && event.type !== 'timeupdate') applyCurrentPlayback()
   }
@@ -1174,12 +1187,98 @@ export default function LocalPlaybackRoom({
   const currentMedia = mediaState?.media ?? null
   const localIsReady =
     localStatus === 'ready' && !!currentMedia && localMetadata !== null
+  useEffect(() => {
+    if (!watching) return
+    const timer = setInterval(() => {
+      if (
+        watching.fatal ||
+        watching.status === 'cancelled' ||
+        watching.status === 'rejected'
+      ) {
+        removeLocal()
+        setError(watching.error || 'Download stopped.')
+      }
+    }, 350)
+    return () => clearInterval(timer)
+  }, [watching])
+  async function startWatching(task: Task) {
+    if (!currentMedia || task.m.file.media?.key !== currentMedia.mediaId) return
+    releaseLocalVideo()
+    const controller = new AbortController()
+    processing.current = controller
+    progressiveRef.current = task
+    setWatching(task)
+    setProcessingMessage('Checking verified MP4 data…')
+    function fail() {
+      if (controller.signal.aborted) return
+      removeLocal()
+      setError(
+        'This stream could not be prepared. Finish downloading and open the verified file. Progressive playback requires a fast-start H.264/AAC MP4.',
+      )
+    }
+    try {
+      const { progressive } = await import('./engine/progressive')
+      const state = playbackRef.current
+      const prepared = await progressive(
+        task,
+        currentMedia,
+        state
+          ? expectedPosition(state, Date.now() + clockOffsetRef.current)
+          : 0,
+        controller.signal,
+        fail,
+      )
+      if (controller.signal.aborted) {
+        prepared.dispose()
+        URL.revokeObjectURL(prepared.url)
+        return
+      }
+      sourceRef.current = prepared
+      objectUrlRef.current = prepared.url
+      setSource(prepared)
+      setObjectUrl(prepared.url)
+      setProcessingMessage('Preparing to watch')
+    } catch {
+      fail()
+    }
+  }
+  function joinPlayback() {
+    if (
+      !currentMedia ||
+      !watching ||
+      currentMedia.mediaId !== watching.m.file.media?.key
+    )
+      return
+    playerCanPlayRef.current = true
+    localMetadataRef.current = currentMedia
+    setLocalMetadata(currentMedia)
+    setProcessingMessage('')
+    reconcileLocalFile(mediaStateRef.current)
+  }
+  useBufferReports(
+    socket,
+    videoRef,
+    playback,
+    localIsReady,
+    !!watching,
+    room.policy !== 'independent',
+  )
   const videoTransfer = currentMedia && (
     <MediaTransfer
       asset={{
         key: currentMedia.mediaId,
         kind: 'video',
         title: currentMedia.filename,
+        duration: currentMedia.durationSeconds,
+        fingerprint: currentMedia.fingerprint,
+        watch:
+          !localIsReady &&
+          currentMedia.mimeType === 'video/mp4' &&
+          /Chrome\//.test(navigator.userAgent) &&
+          !/Mobile|Android/.test(navigator.userAgent) &&
+          globalThis.MediaSource
+            ? startWatching
+            : undefined,
         file: localIsReady && file ? file : undefined,
         open: async (received) => {
           if (
@@ -1195,13 +1294,14 @@ export default function LocalPlaybackRoom({
       }}
     />
   )
-  const readyToControl = isHost && localIsReady && socket.connected && !removing
+  const readyToControl =
+    mayPlay && localIsReady && socket.connected && !removing
   const duration =
     localMetadata?.durationSeconds ?? currentMedia?.durationSeconds ?? 0
 
-  const emptyStatus = !mediaState ? 'Syncing room…' : isHost ? 'No video selected' : 'Waiting for the host'
-  const removeLabel = isHost ? 'Remove video from room' : 'Remove local video'
-  const showRemove = isHost ? !!currentMedia : !!(file || processingMessage)
+  const emptyStatus = !mediaState ? 'Syncing room…' : maySelect ? 'No video selected' : 'Waiting for the host'
+  const removeLabel = mayRemove ? 'Remove video from room' : 'Remove local video'
+  const showRemove = mayRemove ? !!currentMedia : !!(file || processingMessage||watching)
   function playbackSummary() {
     if (!socket.connected) return 'Reconnecting…'
     if (removing) return 'Removing video…'
@@ -1215,6 +1315,7 @@ export default function LocalPlaybackRoom({
       return (videoRef.current?.readyState ?? 0) < 2 ? 'Buffering locally' : 'Seeking locally…'
     if (playerStatus === 'waiting') return 'Buffering locally'
     if (playerStatus === 'ended') return 'Playback ended'
+    if(playback?.buffering)return 'Waiting for viewers to buffer'
     if (!playback?.isPlaying) return 'Room paused'
     return playerStatus === 'playing' ? 'Following room playback' : 'Starting playback…'
   }
@@ -1272,6 +1373,8 @@ export default function LocalPlaybackRoom({
       key: ' ',
       run: togglePlayback,
     })
+  }
+  if (maySeek && localIsReady && socket.connected && !removing) {
     for (const delta of [-5, 5])
       actions.push({
         group: 'Playback',
@@ -1393,6 +1496,7 @@ export default function LocalPlaybackRoom({
             onFocus={wake}
             onKeyDown={wake}
           >
+            {watching&&<ProgressiveStatus state={playback} offset={clockOffsetRef.current} task={watching} video={videoRef} duration={duration} joined={localIsReady} join={joinPlayback} stop={removeLocal}/>}
             <div
               className={`video-stage${dragging ? ' is-dragging' : ''}${!objectUrl ? ' is-empty' : ''}`}
               onDragOver={(event) => {
@@ -1441,7 +1545,7 @@ export default function LocalPlaybackRoom({
                     onDecoderEvent(event)
                     if (
                       event.currentTarget.ended &&
-                      isHost &&
+                      mayPlay &&
                       !pending.current &&
                       playbackRef.current?.isPlaying
                     )
@@ -1449,6 +1553,7 @@ export default function LocalPlaybackRoom({
                   }}
                   onError={(event) => {
                     if (event.currentTarget.src !== objectUrlRef.current) return
+                    if(progressiveRef.current){removeLocal();setError('Playback unavailable. Finish downloading and open the verified file.');return}
                     failedUrl.current = event.currentTarget.src
                     sourceRef.current?.dispose()
                     setProcessingMessage('')
@@ -1501,14 +1606,14 @@ export default function LocalPlaybackRoom({
                   <strong>
                     {currentMedia
                       ? 'Bring your copy'
-                      : isHost
+                      : maySelect
                         ? 'Drop a film here'
                         : 'Waiting for the host'}
                   </strong>
                   <span>
                     {currentMedia
                       ? currentMedia.filename
-                      : isHost
+                      : maySelect
                         ? 'MP4, WebM or compatible MKV. Sharing is optional.'
                         : 'You can check your local copy while you wait.'}
                   </span>
@@ -1518,7 +1623,7 @@ export default function LocalPlaybackRoom({
                     onClick={() => inputRef.current?.click()}
                   >
                     <FolderOpen size={16} />
-                    {isHost ? 'Choose a video' : 'Choose your copy'}
+                    {maySelect ? 'Choose a video' : 'Choose your copy'}
                   </button>
                   {videoTransfer}
                 </div>
@@ -1542,7 +1647,7 @@ export default function LocalPlaybackRoom({
                 type="file"
                 accept="video/mp4,video/webm,video/x-matroska,.mp4,.webm,.mkv"
                 aria-label={
-                  isHost
+                  maySelect
                     ? 'Choose or replace local video'
                     : 'Choose your local copy'
                 }
@@ -1557,7 +1662,7 @@ export default function LocalPlaybackRoom({
               {objectUrl && (
                 <>
                   <div className="player-buttons">
-                    {isHost ? (
+                    {mayPlay ? (
                       <TransportControls
                         playing={!!playback?.isPlaying}
                         disabled={!readyToControl}
@@ -1572,7 +1677,7 @@ export default function LocalPlaybackRoom({
                   <MediaTimeline
                     position={currentTime}
                     duration={duration}
-                    disabled={!readyToControl}
+                    disabled={!maySeek||!localIsReady||!socket.connected||removing}
                     onSeekStart={() => {
                       editingTimeline.current = true
                     }}
@@ -1611,11 +1716,11 @@ export default function LocalPlaybackRoom({
                     aria-label={removeLabel}
                     disabled={
                       removing ||
-                      (isHost &&
+                      (mayRemove &&
                         (!socket.connected || !playback?.serverSessionId))
                     }
                     onClick={() => {
-                      if (!isHost) return removeLocal()
+                      if (!mayRemove) return removeLocal()
                       if (!currentMedia) return
                       if (room.participants.length > 1)
                         setConfirmId(currentMedia.mediaId)
@@ -1675,7 +1780,7 @@ export default function LocalPlaybackRoom({
                 )}
               </div>
             </div>
-            {confirmId && isHost && confirmId === currentMedia?.mediaId && (
+            {confirmId && mayRemove && confirmId === currentMedia?.mediaId && (
               <Panel
                 title="Remove video from room?"
                 close={() => setConfirmId(null)}
@@ -1725,7 +1830,7 @@ export default function LocalPlaybackRoom({
                 playerCanPlayRef.current && (
                   <div role="status">
                     {localMetadata
-                      ? currentMedia || isHost
+                      ? currentMedia || maySelect
                         ? 'Matching room video…'
                         : 'Waiting for the host'
                       : 'Calculating file fingerprint…'}
@@ -1846,6 +1951,7 @@ export default function LocalPlaybackRoom({
           <ChevronDown size={14} />
         </button>
 
+        {playback?.buffering&&mayPlay&&<button onClick={()=>void sendPlaybackCommand('pause',playback.positionSeconds)}>Stay paused</button>}
         {objectUrl && videoTransfer}
         {objectUrl && (
           <button
@@ -1853,7 +1959,7 @@ export default function LocalPlaybackRoom({
             className="button replace-button"
             onClick={() => inputRef.current?.click()}
           >
-            {isHost
+            {maySelect
               ? currentMedia
                 ? 'Replace video'
                 : 'Choose video'
@@ -1893,7 +1999,7 @@ export default function LocalPlaybackRoom({
           roomId={roomId}
           userId={userId}
           mediaId={currentMedia?.mediaId ?? null}
-          isHost={isHost}
+          isHost={can(room,userId,'subtitles')}
           socket={socket}
           videoRef={videoRef}
           onError={setError}
@@ -1909,7 +2015,7 @@ export default function LocalPlaybackRoom({
         subtitleStatus={subtitleStatus}
         localStatus={localStatus}
         file={file}
-        isHost={isHost}
+        isHost={room.hostUserId===userId}
         hostChanged={hostChanged}
         connected={socket.connected}
       />

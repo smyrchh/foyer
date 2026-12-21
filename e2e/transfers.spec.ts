@@ -7,7 +7,8 @@ import {
   type Page,
   type BrowserContext,
 } from '@playwright/test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -852,4 +853,325 @@ test('recipient departure never silently redirects an offer', async ({
   await expect(button(a, 'Send file')).toBeDisabled()
   await recipient.selectOption({ label: 'To Carol' })
   await expect(button(a, 'Send file')).toBeEnabled()
+})
+
+test('progressive fast-start playback admits decoded frames before final verification', async ({
+  room,
+}, info) => {
+  test.setTimeout(120000)
+  const { path, total, a, b } = await pattern(
+    room,
+    info.outputPath('pattern.mp4'),
+  )
+  await b.evaluate(() => {
+    window.rtcTest.delay = 420
+  })
+  const session = await b.context().newCDPSession(b)
+  await session.send('Performance.enable')
+  const cpu = async () =>
+    (await session.send('Performance.getMetrics')).metrics.find(
+      (m) => m.name === 'TaskDuration',
+    )!.value
+  const taskStart = await cpu()
+  const start = Date.now()
+  await button(b, 'Watch while downloading').click()
+  const join = button(b, 'Join playback')
+  await expect(join).toBeDisabled()
+  await close(a)
+  await expect(join).toBeEnabled({ timeout: 31000 })
+  const prebuffer = Date.now() - start
+  await join.click()
+  await ready(b)
+  await b
+    .locator('video')
+    .first()
+    .evaluate((el: HTMLVideoElement) => {
+      el.dataset.stream = el.src
+      el.dataset.waits = '0'
+      el.addEventListener('waiting', () => {
+        el.dataset.waits = String(Number(el.dataset.waits) + 1)
+        el.dataset.waiting = String(performance.now())
+      })
+      el.addEventListener('playing', () => {
+        if (el.dataset.waiting) {
+          el.dataset.stalled = String(
+            Number(el.dataset.stalled || 0) +
+              performance.now() -
+              Number(el.dataset.waiting),
+          )
+          delete el.dataset.waiting
+        }
+      })
+      el.requestVideoFrameCallback((_, f) => {
+        el.dataset.decoded = String(f.mediaTime)
+      })
+    })
+  await button(a, 'Play playback').click()
+  const time = (page: Page) =>
+    page
+      .locator('video')
+      .first()
+      .evaluate((v) => (v as HTMLVideoElement).currentTime)
+  await expect.poll(() => time(b)).toBeGreaterThan(0.25)
+  await expect(b.locator('video').first()).toHaveAttribute('data-decoded', /.+/)
+  const first = Date.now() - start
+  const at = (await metrics(b)).acks
+  expect(at).toBeLessThan(total)
+  await progress(b, at)
+  const [ta, tb] = await Promise.all([time(a), time(b)])
+  await interrupt(b, b, a)
+  const seekStart = Date.now()
+  await b
+    .locator('video')
+    .first()
+    .evaluate((el: HTMLVideoElement) => {
+      el.addEventListener(
+        'seeked',
+        () =>
+          el.requestVideoFrameCallback((_, f) => {
+            el.dataset.sought = String(f.mediaTime)
+          }),
+        { once: true },
+      )
+    })
+  const slider = a.getByRole('slider', { name: 'Seek playback' })
+  await slider.fill('85')
+  await slider.dispatchEvent('pointerup')
+  await expect
+    .poll(
+      () =>
+        b
+          .locator('video')
+          .first()
+          .evaluate((v) => Number(v.dataset.sought)),
+      { timeout: 18000 },
+    )
+    .toBeGreaterThan(84)
+  const seek = Date.now() - seekStart
+  expect((await metrics(b)).acks).toBeLessThan(total)
+  await drawer(b)
+  await expect(status(b)).toHaveText('Completed', { timeout: 40000 })
+  const elapsed = Date.now() - start
+  const stats = await metrics(b)
+  await expect
+    .poll(
+      () =>
+        b
+          .locator('video')
+          .first()
+          .evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 85.5),
+      { timeout: 12000 },
+    )
+    .toBe(true)
+  const playback = await b
+    .locator('video')
+    .first()
+    .evaluate((el: HTMLVideoElement) => ({
+      waits: el.dataset.waits,
+      stalled: el.dataset.stalled,
+      continuous: el.dataset.stream === el.src,
+    }))
+  expect(playback.continuous).toBe(true)
+  const usage = await b.evaluate(
+    async () => (await navigator.storage.estimate()).usage,
+  )
+  console.log(
+    'progressive loopback',
+    JSON.stringify({
+      total,
+      prebuffer,
+      first,
+      at,
+      elapsed,
+      seek,
+      drift: Math.abs(ta - tb),
+      playback,
+      usage,
+      taskSeconds: (await cpu()) - taskStart,
+      stats,
+    }),
+  )
+  expect(await time(b)).toBeGreaterThan(tb)
+  expect(await digestFile(await (await exported(b)).path())).toEqual(
+    await digestFile(path),
+  )
+})
+
+test('everyone receives separate offers and a retained download works in another room', async ({
+  room,
+}) => {
+  const [a, b, c] = await room(3)
+  await drawer(a)
+  await a.getByLabel('Recipient').selectOption('all')
+  await a.getByLabel('File to send').setInputFiles(sample)
+  await drawer(c)
+  await button(c, 'Decline').click()
+  await accept(b)
+  await expect(status(b)).toHaveText('Completed')
+  expect((await metrics(c)).acks).toBe(0)
+  await close(b)
+  await button(b, 'Device library').click()
+  const retention = b.getByLabel(/Expire after last use/)
+  await retention.selectOption('30')
+  await expect(retention).toHaveValue('30')
+  await button(b, 'Keep on this device').click()
+  await expect(button(b, 'Unpin')).toBeEnabled()
+  await button(b, 'Close').click()
+  await button(b, 'Leave room').click()
+  await button(b, 'Create room').click()
+  // Device library also exists on the home screen while creation is pending.
+  await expect(button(b, 'Leave room')).toBeVisible()
+  await button(b, 'Device library').click()
+  await expect(button(b, 'Unpin')).toBeVisible()
+  await button(b, 'Use in room').click()
+  await ready(b)
+  await button(b, 'Play playback').click()
+  await expect
+    .poll(() =>
+      b
+        .locator('video')
+        .first()
+        .evaluate((v) => (v as HTMLVideoElement).currentTime),
+    )
+    .toBeGreaterThan(0.2)
+})
+
+test('tail metadata falls back to full verification and local playback', async ({
+  room,
+}, info) => {
+  const path = info.outputPath('tail.mp4')
+  execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=320x180:rate=24',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=330',
+    '-t',
+    '8',
+    '-c:v',
+    'libx264',
+    '-c:a',
+    'aac',
+    path,
+  ])
+  const [a, b] = await room()
+  await a.getByLabel('Choose or replace local video').setInputFiles(path)
+  await ready(a)
+  await button(a, 'Share video').click()
+  await button(a, 'Send video · tail.mp4').click()
+  await expect(status(a)).toHaveText('Awaiting acceptance')
+  await drawer(b)
+  await button(b, 'Watch while downloading').click()
+  await expect(
+    b.getByText(/Progressive playback requires a fast-start/),
+  ).toBeVisible({ timeout: 15000 })
+  await expect(button(b, 'Join playback')).toHaveCount(0)
+  await drawer(b)
+  await expect(status(b)).toHaveText('Completed')
+  expect(await digestFile(await (await exported(b)).path())).toEqual(
+    await digestFile(path),
+  )
+  await b
+    .locator('.transfer-row')
+    .getByRole('button', { name: 'Prepare video' })
+    .click()
+  await ready(b)
+})
+
+async function pattern(room: () => Promise<Page[]>, path: string) {
+  execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=330',
+    '-t',
+    '105',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-b:v',
+    '2M',
+    '-g',
+    '48',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-movflags',
+    '+faststart',
+    path,
+  ])
+  const total = (await stat(path)).size
+  const [a, b] = await room()
+  await a.getByLabel('Choose or replace local video').setInputFiles(path)
+  await ready(a)
+  await button(a, 'Share video').click()
+  await button(a, 'Send video · pattern.mp4').click()
+  await expect(status(a)).toHaveText('Awaiting acceptance')
+  await drawer(b)
+  return { a, b, path, total }
+}
+test('progressive slow transport raises the buffer target, then admits after bandwidth recovers', async ({
+  room,
+}, info) => {
+  test.setTimeout(85000)
+  const { path, a, b, total } = await pattern(
+    room,
+    info.outputPath('pattern.mp4'),
+  )
+  await a.evaluate(() => {
+    // Shape real outbound channel sends. Only one transfer is active and
+    // receiver credits bound the queued payload to three logical blocks.
+    const create = RTCPeerConnection.prototype.createDataChannel
+    RTCPeerConnection.prototype.createDataChannel = function (...args) {
+      const channel = create.apply(this, args)
+      const send = channel.send.bind(channel)
+      let outgoing = Promise.resolve()
+      channel.send = (packet: unknown) => {
+        if (!(packet instanceof ArrayBuffer))
+          throw new Error('Expected binary frames')
+        outgoing = outgoing.then(async () => {
+          if (
+            !document.body.dataset.unlimited &&
+            new Uint8Array(packet)[3] === 3
+          )
+            await new Promise((done) =>
+              setTimeout(done, (packet.byteLength * 1000) / (200 * 1024)),
+            )
+          if (channel.readyState === 'open') send(packet)
+        })
+      }
+      return channel
+    }
+  })
+  await button(b, 'Watch while downloading').click()
+  await expect(b.getByText(/Download slower than playback/)).toBeVisible({
+    timeout: 47000,
+  })
+  await expect(button(b, 'Join playback')).toBeDisabled()
+  const slow = await metrics(b)
+  console.log('200 KiB/s sender pacing', slow.acks, slow.last - slow.first)
+  expect(slow.acks).toBeGreaterThan(0)
+  expect(slow.acks).toBeLessThan(total)
+  await a.evaluate(() => {
+    document.body.dataset.unlimited = 'yes'
+  })
+  await expect(button(b, 'Join playback')).toBeEnabled({ timeout: 20000 })
+  await drawer(b)
+  await expect(status(b)).toHaveText('Completed', { timeout: 25000 })
+  expect(await digestFile(await (await exported(b)).path())).toEqual(
+    await digestFile(path),
+  )
 })

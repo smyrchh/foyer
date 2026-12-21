@@ -1,3 +1,4 @@
+import { remoteReader, rangeInput } from './range-source'
 import {
   AppendOnlyStreamTarget,
   Conversion,
@@ -16,7 +17,10 @@ const send = (message: Fragment) =>
 let acknowledge: (() => void) | undefined
 
 async function convert({ file, recipe, position }: Job) {
-  const input = openLocal(file)
+  const input =
+    file instanceof File
+      ? openLocal(file)
+      : rangeInput(remoteReader(file), new AbortController().signal)
   try {
     const video = (await input.getVideoTracks()).find(
       (t) => t.id === recipe.videoId,

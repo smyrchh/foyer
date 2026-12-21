@@ -20,6 +20,7 @@ export class Task {
   route: Route = 'unknown'
   file?: File
   disk?: Disk
+  unhash?: () => void
   flow?: Upload | Download
   constructor(
     public m: Manifest,
@@ -57,6 +58,8 @@ export class Task {
     this.confirmed = false
     this.waitingForCheckpoint = true
     this.busy = false
+    this.unhash?.()
+    this.unhash = undefined
     this.disk?.stop()
     this.disk = undefined
     this.flow?.stop()

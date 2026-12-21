@@ -1,7 +1,14 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { UserRound, Plus, LogIn, ArrowRight } from 'lucide-react'
-import { roomIdSchema, type RoomSnapshot } from '@afterhours/contracts'
+import Library from '../transfers/Library'
+import { Permissions } from '../rooms/RoomSettings'
+import {
+  legacy,
+  type Profile,
+  roomIdSchema,
+  type RoomSnapshot,
+} from '@afterhours/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import {
   rememberRoom,
@@ -38,6 +45,40 @@ export default function LandingPage({
   const [username, setUsername] = useState(
     localStorage.getItem('afterhours.username') ?? '',
   )
+  const [name, rename] = useState('')
+  const [persistent, keep] = useState(false)
+  const [grants, change] = useState(legacy)
+  const [profile, update] = useState<Profile>()
+  const [notice, notify] = useState('')
+  const edited = useRef(false)
+  useEffect(() => {
+    if (!socket || !identity) return
+    let alive = true
+    const reload = () =>
+      socket.timeout(8000).emit('profile', null, (err, r) => {
+        if (!alive) return
+        if (err || !r?.ok) {
+          notify('Saved rooms unavailable. Reconnect to refresh.')
+          return
+        }
+        update(r.value)
+        if (r.value.username && !edited.current) {
+          setUsername(r.value.username)
+          localStorage.setItem('afterhours.username', r.value.username)
+        }
+        if (!r.value.username && localStorage.getItem('afterhours.lastRoom'))
+          notify(
+            'This browser session has no saved profile. Your former anonymous account may be unavailable.',
+          )
+      })
+    if (socket.connected) reload()
+    else socket.connect()
+    socket.on('connect', reload)
+    return () => {
+      alive = false
+      socket.off('connect', reload)
+    }
+  }, [socket, identity])
   const [roomId, setRoomId] = useState('')
   const [joining, setJoining] = useState(false)
   const inviteInput = useRef<HTMLInputElement>(null)
@@ -71,7 +112,12 @@ export default function LandingPage({
     try {
       localStorage.setItem('afterhours.username', username.trim())
       const result = await withSocket((s) =>
-        getAck(s, 'room:create', { username: username.trim() }),
+        getAck(s, 'room:create', {
+          username: username.trim(),
+          persistent,
+          grants,
+          name: name.trim() || undefined,
+        }),
       )
       if (!result.ok) throw new Error(result.error.message)
       rememberRoom(result.room.roomId)
@@ -98,6 +144,9 @@ export default function LandingPage({
       const result = await withSocket((s) =>
         getAck(s, 'room:join', {
           roomId: parsed,
+          invite: roomIdSchema.safeParse(
+            (previous ?? roomId).split('#invite=')[1],
+          ).data,
           username: username.trim(),
         }),
       )
@@ -120,6 +169,7 @@ export default function LandingPage({
     <PublicLanding
       utilities={
         <div className="entry-actions">
+          <Library self={identity?.userId} start={startEntry} />
           <Commands
             actions={
               lastRoom && canJoin
@@ -160,6 +210,7 @@ export default function LandingPage({
             required
             value={username}
             onChange={(e) => {
+              edited.current = true
               startEntry()
               setUsername(e.target.value)
               setError('')
@@ -221,6 +272,86 @@ export default function LandingPage({
             )}
           </div>
         </div>
+        {!joining && (
+          <details className="room-options">
+            <summary>
+              Room options · {persistent ? 'Persistent' : 'Temporary'}
+            </summary>
+            <label>
+              Room name
+              <input
+                placeholder="Afterhours"
+                value={name}
+                maxLength={60}
+                onChange={(e) => rename(e.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={persistent}
+                onChange={(e) => keep(e.target.checked)}
+              />
+              Persistent room
+            </label>
+            <small>
+              {persistent
+                ? 'Keep membership, queue and media history between sessions.'
+                : 'Closes when everyone leaves or after 12 hours.'}
+            </small>
+            <Permissions value={grants} change={change} />
+          </details>
+        )}
+        <details className="room-options">
+          <summary>Browser profile</summary>
+          <p>
+            Your name is saved with your anonymous session. Clearing browser
+            data or switching devices may permanently lose access to your rooms.
+          </p>
+          <button
+            type="button"
+            className="text-button"
+            disabled={!canJoin}
+            onClick={() =>
+              socket
+                ?.timeout(8000)
+                .emit('profile', username.trim(), (err, res) => {
+                  if (err || !res?.ok)
+                    return notify('Unable to save your name. Try reconnecting.')
+                  localStorage.setItem('afterhours.username', username.trim())
+                  update(res.value)
+                  notify('Display name saved.')
+                })
+            }
+          >
+            Save display name
+          </button>
+        </details>
+        {notice && <small role="status">{notice}</small>}
+        {!!profile?.rooms.length && (
+          <details
+            className="room-options"
+            open={profile.rooms.some((r) => r.saved)}
+          >
+            <summary>Saved and recent rooms ({profile.rooms.length})</summary>
+            {profile.rooms.map((r) => (
+              <button
+                key={r.roomId}
+                type="button"
+                disabled={!canJoin}
+                className="room-visit"
+                onClick={() => join(r.roomId)}
+              >
+                <strong>{r.name}</strong>
+                <small>
+                  {r.saved ? 'Saved' : 'Recent'} ·{' '}
+                  {r.persistent ? 'Persistent' : 'Temporary'} ·{' '}
+                  {new Date(r.activity).toLocaleDateString()}
+                </small>
+              </button>
+            ))}
+          </details>
+        )}
         {lastRoom && (
           <section
             className="last-room"

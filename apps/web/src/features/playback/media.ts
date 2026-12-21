@@ -37,8 +37,16 @@ export async function fingerprintFile(file: File): Promise<string> {
   const last = new Uint8Array(
     await readBlob(file.slice(Math.max(0, file.size - CHUNK_BYTES), file.size)),
   )
+  return fingerprintSamples(file.size, first, last)
+}
+
+export async function fingerprintSamples(
+  length: number,
+  first: Uint8Array,
+  last: Uint8Array,
+) {
   const size = new ArrayBuffer(8)
-  new DataView(size).setBigUint64(0, BigInt(file.size))
+  new DataView(size).setBigUint64(0, BigInt(length))
   const sample = new Uint8Array(
     size.byteLength + first.byteLength + last.byteLength,
   )

@@ -13,7 +13,7 @@ sequenceDiagram
   H->>S: Connect with token
   S->>A: Verify token
   H->>S: room:create with display name
-  S->>D: create_room with verified user ID
+  S->>D: visit_room with verified user ID
   D-->>S: Room and host membership
   S-->>H: Joined snapshot
   H-->>G: Share invite outside the application
@@ -21,7 +21,7 @@ sequenceDiagram
   G->>S: Connect with token
   S->>A: Verify token
   G->>S: room:join with ID and name
-  S->>D: join_room under row lock
+  S->>D: visit_room under row lock
   alt admitted
     S-->>G: Joined snapshot
     S-->>H: Updated presence
@@ -30,7 +30,7 @@ sequenceDiagram
   end
 ```
 
-[Compact codes](../../apps/web/src/lib/invite.ts) encode all 128 bits in 22 URL-safe characters. Re-encoding rejects noncanonical aliases. Pasted links supply only the ID. The client connects to the configured backend. The last-room shortcut and local rejoin marker cannot grant access.
+[Compact codes](../../apps/web/src/lib/invite.ts) encode all 128 bits in 22 URL-safe characters. Re-encoding rejects noncanonical aliases. A locked invitation also supplies a UUID in the URL fragment. This is sent privately on admission. Never publish a real invitation. The client connects to the configured backend. The last-room shortcut and local rejoin marker cannot grant access.
 
 ```mermaid
 stateDiagram-v2
@@ -46,6 +46,6 @@ stateDiagram-v2
 
 [Room handlers](../../apps/server/src/realtime/rooms.ts) renew a 45-second lease. A detected disconnect shortens the last socket’s remaining lease to at most 20 seconds. A hard crash can leave the original deadline in effect. [The mutation queue](../../apps/server/src/services/room-management.ts) keeps a late disconnect from overtaking a rejoin inside the same process.
 
-A room holds three members, including the host. An offline member can still occupy a seat. The [lease migration](../../supabase/migrations/202612130001_lease_recovery.sql) prunes expired memberships during reconciliation and prefers an online successor, then earlier join time and user ID. A host switch changes command permissions. It cannot supply the new host with the original file. Explicit final leave closes the room. A room expires 12 hours after creation. Expiration denies access and does not itself erase all stored rows.
+A room holds three members, including the host. An offline member can still occupy a seat. The [lease migration](../../supabase/migrations/202612130001_lease_recovery.sql) prunes expired memberships during reconciliation and prefers an online successor, then earlier join time and user ID. A host switch changes command permissions. It cannot supply the new host with the original file. Explicit final leave closes a temporary room. Temporary rooms expire 12 hours after creation. Persistent rooms retain visits after lease expiry and require an existing visit or the current invitation. Rotation invalidates the previous invitation. Removing a member removes that visit and rotates the invitation. The owner can transfer ownership without moving the playback seat. Expiration denies access and does not itself erase all stored rows.
 
 A reconnect sends a new join and requests fresh playback state. An expired identity can require a new session. An expired room requires a new invitation and a new offer. A local transfer manifest cannot override either check.

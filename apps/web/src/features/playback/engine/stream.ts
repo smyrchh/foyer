@@ -1,3 +1,4 @@
+import type { RangeReader } from './range-source'
 import type { Fragment, Job } from './messages'
 import type { Recipe } from './plan'
 
@@ -66,7 +67,7 @@ export class BufferQueue {
 // A new worker per unbuffered seek also frees in-flight WebCodecs resources.
 export function streamMedia(
   source: MediaSource,
-  file: File,
+  file: File | RangeReader,
   recipe: Recipe,
   duration: number,
   initialTime: number,
@@ -74,6 +75,8 @@ export function streamMedia(
 ) {
   const queue = new BufferQueue()
   const listeners = new AbortController()
+  let reads = new AbortController()
+  const progressive = !(file instanceof File)
   let worker: Worker | undefined
   let buffer: SourceBuffer | undefined
   let video: HTMLVideoElement | undefined
@@ -83,6 +86,7 @@ export function streamMedia(
   let done = false
   let started = false
   const stop = () => {
+    reads.abort()
     queue.invalidate()
     worker?.terminate()
     worker = undefined
@@ -111,11 +115,15 @@ export function streamMedia(
     if (!throttled || !buffer || !video) return
     const now = video.currentTime
     const ahead = (bufferedEnd(buffer.buffered, now) ?? now) - now
-    if (ahead >= (document.hidden ? 8 : 24)) return
+    if (ahead >= (progressive ? 68 : document.hidden ? 8 : 24)) return
     // currentTime changes synchronously. A timeupdate or updateend can run
     // before the queued seeking event retargets this worker. Its old ranges
     // cannot diagnose a gap at the new playhead. Let demand() decide first.
-    if (!ahead && video.seeking && (!resetting || Math.abs(now - target) > 0.05))
+    if (
+      !ahead &&
+      video.seeking &&
+      (!resetting || Math.abs(now - target) > 0.05)
+    )
       return
     // A gap at the playhead must not disable backpressure indefinitely.
     if (
@@ -134,6 +142,8 @@ export function streamMedia(
     worker?.postMessage('next')
   }
   function begin(position: number) {
+    reads.abort()
+    reads = new AbortController()
     const id = queue.invalidate()
     worker?.terminate()
     worker = undefined
@@ -222,7 +232,16 @@ export function streamMedia(
             },
             error,
           )
-        job.postMessage({ file, recipe, position } satisfies Job)
+        if (file instanceof File)
+          job.postMessage({ file, recipe, position } satisfies Job)
+        else {
+          const { serve } = await import('./range-source')
+          if (!queue.current(id)) return
+          const remote = serve(file, reads.signal)
+          job.postMessage({ file: remote, recipe, position } satisfies Job, [
+            remote.port,
+          ])
+        }
       },
       error,
     )

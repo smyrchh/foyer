@@ -20,3 +20,23 @@ it('waits for sustained progress and suppresses ETA after a stall or restart', (
     clock.mockRestore()
   }
 })
+it('measures committed throughput even when ticks fall between slow blocks', () => {
+  let now = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  try {
+    const rate = new Rate()
+    for (let second = 1; second <= 15; second++) {
+      now += 1000
+      rate.sample(Math.floor(second / 5) * 1048576)
+    }
+    expect(rate.measured).toBe(true)
+    expect(rate.sustainable).toBeCloseTo(1048576 / 5)
+    expect(rate.settled).toBe(false)
+    now += 15000
+    expect(rate.sustainable).toBeLessThan(1048576 / 10)
+    rate.reset(0)
+    expect(rate.measured).toBe(false)
+  } finally {
+    clock.mockRestore()
+  }
+})

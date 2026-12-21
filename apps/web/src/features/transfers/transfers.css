@@ -213,3 +213,66 @@ button.media-transfer:hover {
 .transfer-row .transfer-buttons button {
   min-height: 42px;
 }
+.device-library,
+.room-options,
+.progressive-status {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  min-width: 0;
+}
+.device-library fieldset,
+.room-options fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.device-library select,
+.room-options select,
+.room-options input:not([type='checkbox']) {
+  background: #181818;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 9px;
+  width: 100%;
+  font: inherit;
+  border-radius: 6px;
+}
+.room-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  flex-wrap: wrap;
+}
+.room-options input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+.progressive-status {
+  position: absolute;
+  z-index: 7;
+  top: 12px;
+  left: 12px;
+  width: min(390px, 92%);
+  padding: 12px;
+  background: #101010eb;
+  color: #eee;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 85%;
+  overflow: auto;
+}
+.progressive-status progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--accent);
+}
+.progressive-status progress + progress {
+  accent-color: #add3eb;
+}
+.controls-asleep .progressive-status[data-ready='true'] {
+  display: none;
+}

@@ -1480,3 +1480,113 @@ test('a delayed initial connection and long filenames remain usable on a narrow 
   expect(await host.locator('.watch-heading h2').evaluate(el => el.clientHeight)).toBeLessThan(70)
   await expect(removeShared(host)).toBeInViewport()
 })
+
+test('persistent membership, private invitation and paused recovery survive leaving', async ({
+  participants,
+}) => {
+  const [host, guest, stranger] = await participants(3)
+  await host.goto('/')
+  await host.getByLabel('Your name').fill('Ada')
+  await host.getByText('Room options', { exact: false }).click()
+  await host.getByLabel('Room name').fill('Midnight')
+  await host.getByRole('checkbox', { name: 'Persistent room' }).check()
+  await host.getByRole('button', { name: 'Create room', exact: true }).click()
+  await host.getByRole('button', { name: 'Invite', exact: true }).click()
+  const link = await host.locator('.invite-field code').first().innerText()
+  expect(link).toContain('#invite=')
+  await host.getByRole('button', { name: 'Close', exact: true }).click()
+  await join(stranger, host.url(), 'Eve')
+  await expect(stranger.getByText(/current invitation/)).toBeVisible()
+  await join(guest, link, 'Lin')
+  await expect(guest.getByLabel('Leave room')).toBeVisible()
+  await load(host, guest)
+  await host.getByLabel('Room settings').click()
+  await host.getByLabel('Playback permissions').selectOption('all')
+  await host.getByRole('button', { name: 'Save changes' }).click()
+  await guest.getByLabel('Play playback', { exact: true }).click()
+  await expect.poll(() => position(host)).toBeGreaterThan(1)
+  await host.getByLabel('Leave room').click()
+  await guest.getByLabel('Room settings').click()
+  await expect(guest.getByText('Delete room')).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Close', exact: true }).click()
+  await guest.getByLabel('Leave room').click()
+  await host.reload()
+  await expect(host.getByLabel('Your name')).toHaveValue('Ada')
+  await host.locator('.room-visit').filter({ hasText: 'Midnight' }).click()
+  await host
+    .getByLabel('Choose or replace local video')
+    .setInputFiles(videoFile)
+  await ready(host)
+  await expect.poll(() => position(host)).toBeGreaterThan(1)
+  await expect(host.getByLabel('Play playback', { exact: true })).toBeVisible()
+})
+test('sustained decoder stall pauses together and recovers unless intentionally paused', async ({
+  participants,
+}) => {
+  const [host, guest] = await participants()
+  await join(guest, await create(host))
+  await load(host, guest)
+  await host.getByLabel('Play playback', { exact: true }).click()
+  await expect.poll(() => position(guest)).toBeGreaterThan(0.3)
+  for (const deliberate of [false, true]) {
+    await guest.locator('video').evaluate((v: HTMLVideoElement) => {
+      v.pause()
+      Object.defineProperty(v, 'readyState', {
+        configurable: true,
+        get: () => 1,
+      })
+      v.dispatchEvent(new Event('waiting'))
+    })
+    await expect(host.getByText('Stay paused')).toBeVisible()
+    if (deliberate) await host.getByText('Stay paused').click()
+    await guest.locator('video').evaluate((v: HTMLVideoElement) => {
+      Reflect.deleteProperty(v, 'readyState')
+      v.dispatchEvent(new Event('canplay'))
+    })
+    await expect(host.getByText('Stay paused')).toHaveCount(0)
+    await expect(
+      host.getByLabel(deliberate ? 'Play playback' : 'Pause playback', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    if (deliberate) {
+      await host.waitForTimeout(1800)
+      expect(
+        await host.locator('video').evaluate((v: HTMLVideoElement) => v.paused),
+      ).toBe(true)
+    }
+  }
+})
+
+test('persistent queue restores order and repeat without restoring browser readiness', async ({
+  participants,
+}) => {
+  const [page] = await participants(1)
+  await page.goto('/')
+  await page.getByLabel('Your name').fill('Mara')
+  await page.getByText('Room options', { exact: false }).click()
+  await page.getByRole('checkbox', { name: 'Persistent room' }).check()
+  await page.getByRole('button', { name: 'Create room', exact: true }).click()
+  const music = page.getByRole('link', { name: 'Music', exact: true })
+  await music.click()
+  await expect(page.getByRole('button', { name: 'Add tracks' })).toBeEnabled()
+  const inputs = ['First.wav', 'Second.wav'].map((name) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: silentWav(),
+  }))
+  await page.locator('input[accept^="audio"]').setInputFiles(inputs)
+  const entries = page.locator('.queue li')
+  await expect(entries).toHaveCount(2)
+  await page.getByLabel('Move Second.wav up').click()
+  await expect(entries.first()).toContainText('Second.wav')
+  await page.getByLabel('Repeat off', { exact: true }).click()
+  await expect(page.getByLabel('Repeat all', { exact: true })).toBeVisible()
+  await page.getByLabel('Leave room').click()
+  await page.locator('.room-visit').click()
+  await music.click()
+  await expect(entries).toHaveCount(2)
+  await expect(entries.first()).toContainText('Second.wav')
+  await expect(entries.first()).toContainText('Missing local file')
+  await expect(page.getByLabel('Repeat all', { exact: true })).toBeVisible()
+})

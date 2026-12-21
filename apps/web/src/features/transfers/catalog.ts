@@ -2,12 +2,16 @@ import type { MediaRef } from '@afterhours/contracts'
 import type { Signaling } from './signaling'
 
 export type Asset = MediaRef & {
+  watch?: (t: import('./task').Task) => void
+  fingerprint?: string
+  duration?: number
   title: string
   file?: File
   open: (file: File) => Promise<void> | void
 }
 export type Request = { peer: string; media: MediaRef }
 export class Catalog {
+  local = new Map<MediaRef['kind'], (file: File) => void | Promise<void>>()
   assets = new Map<string, Asset>()
   requests: Request[] = []
   available = new Map<string, Set<string>>()

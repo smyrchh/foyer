@@ -132,8 +132,26 @@ export async function prepareMkv(
       )
     const directory = await navigator.storage.getDirectory()
     const name = `afterhours-remux-${crypto.randomUUID()}`
+    const lifetime = new AbortController()
+    if (navigator.locks)
+      await new Promise<void>((resolve, reject) => {
+        void navigator.locks
+          .request(name, async () => {
+            resolve()
+            await new Promise<void>((done) =>
+              lifetime.signal.addEventListener('abort', () => done(), {
+                once: true,
+              }),
+            )
+          })
+          .catch(reject)
+      })
+    cleanup = async () => {
+      lifetime.abort()
+      await directory.removeEntry(name).catch(() => {})
+    }
     const handle = await directory.getFileHandle(name, { create: true })
-    cleanup = () => directory.removeEntry(name).catch(() => {})
+
     writable = await handle.createWritable()
     const output = new Output({
       format: webm

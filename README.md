@@ -22,10 +22,10 @@ If you both have the same file, there’s no reason to stream someone’s screen
 
 | | What you can do |
 | --- | --- |
-| [Watch](docs/assets/watch.jpg) | The host plays, pauses and seeks. Everyone gets their own volume, captions, focus mode and supported audio tracks. |
-| [Share](docs/assets/sharing.jpg) | Offer a film, external subtitles, a queue track or another file to a specific person. Pause and recover interrupted transfers. Save or prepare a verified copy. |
+| [Watch](docs/assets/watch.jpg) | Host, shared and custom permission presets control playback. Everyone gets their own volume, captions, focus mode and supported audio tracks. |
+| [Share](docs/assets/sharing.jpg) | Offer a film, external subtitles, a queue track or another file to one person or everyone present. Pause and recover interrupted transfers. Save or prepare a verified copy. |
 | Listen | Build a queue together. Match local tracks by content. Switch back to Watch while the mini-player and transfers stay mounted. |
-| [Reconnect](docs/assets/recovery.jpg) | Rejoin an active room, recover its video position and check local drift in Sync insights. The music queue lasts for the current server process. |
+| [Reconnect](docs/assets/recovery.jpg) | Rejoin an active room, recover its video position and check local drift in Sync insights. Persistent rooms save the queue, membership and a paused position when empty. |
 
 The public preview uses one local timeline. The recording above uses two isolated sessions, the real socket server, local Auth/RPC fixtures and an accepted WebRTC transfer. [Capture details and footage credit](docs/demo.md).
 
@@ -69,7 +69,7 @@ flowchart LR
   B --> MB[Mediabunny and browser media APIs]
 ```
 
-**A paused clock and a stalled decoder are different problems.** The server timestamps accepted host commands and assigns revisions. A viewer projects the target using estimated server time. Small errors settle at normal speed, moderate drift changes playback rate and large errors trigger a seek. A duplicate snapshot can correct drift without restarting an unfinished seek. [Clock math and restart sequence](docs/architecture/playback-sync.md)
+**A paused clock and a stalled decoder are different problems.** The server timestamps authorized commands and assigns revisions. A viewer projects the target using estimated server time. Small errors settle at normal speed, moderate drift changes playback rate and large errors trigger a seek. A duplicate snapshot can correct drift without restarting an unfinished seek. [Clock math and restart sequence](docs/architecture/playback-sync.md)
 
 **A transfer advances when data is on disk.** A receiver checks each block, flushes it to the origin-private file system and commits its checkpoint in IndexedDB before acknowledging it. On recovery it rechecks those blocks and asks for gaps. A final SHA-256 covers the original. [Protocol, flow control and failure cases](docs/architecture/p2p-transfer.md)
 
@@ -90,10 +90,10 @@ A file extension describes the wrapper. It cannot guarantee support for the stre
 
 ## Privacy and practical limits
 
-- The application server handles identities, room state, filenames, matching metadata and signaling. PostgreSQL stores room membership and video recovery data. Media files and subtitle text stay off the application server.
+- The application server handles identities, room state, filenames, matching metadata and signaling. PostgreSQL stores display names, visits, permissions, recovery data and persistent-room queues and offer history. Media files and subtitle text stay off the application server.
 - Direct peers can learn network addresses. A TURN relay can carry encrypted traffic. Restrictive networks may need one. Anyone with the invite can try to join.
 - Keep both tabs open. Transfers need secure browser storage and adequate quota. Data can be evicted. After a refresh the sender reselects the original. Save important copies before leaving.
-- A checksum establishes consistency with the offer. Only accept files from people you trust. Watch requires a complete verified copy. [Security boundaries](docs/architecture/security.md)
+- A checksum establishes consistency with the offer. Only accept files from people you trust. [Progressive viewing](docs/architecture/progressive.md) decodes committed blocks before final verification. [Security boundaries](docs/architecture/security.md)
 
 ## Read the code
 
@@ -115,7 +115,7 @@ scripts/                 documentation validation
 
 **Under evaluation** — browser-dependent track conversion, storage behavior and connection recovery on different networks.
 
-**Future work** — prioritize verified ranges for playback during receipt. The [design notes](docs/TRANSFERS.md#next-milestone--range-driven-playback) cover indexes, keyframes and cancellation.
+**Experimental** — [watch while downloading](docs/architecture/progressive.md) for fast-start H.264/AAC MP4 on desktop Chromium. Other combinations use complete downloads.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [Full documentation](docs/README.md)
 

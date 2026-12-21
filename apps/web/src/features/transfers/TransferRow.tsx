@@ -107,14 +107,33 @@ export default function TransferRow({ m, t }: { m: TransferManager; t: Task }) {
         guidance(t) && <p>{guidance(t)}</p>
       )}
       <div className="transfer-buttons">
+        {selection?.watch &&
+          !t.sending &&
+          !done &&
+          !t.fatal &&
+          (t.status === 'offered' || t.m.phase === 'accepted') && (
+            <button
+              disabled={t.busy}
+              onClick={async () => {
+                if (t.status === 'offered') await m.accept(t)
+                if (t.m.phase !== 'accepted') return
+                m.close()
+                selection.watch?.(t)
+              }}
+            >
+              Watch while downloading
+            </button>
+          )}
         {t.status === 'offered' ? (
           <>
             <button
               className="primary"
               disabled={t.busy}
+              aria-label="Accept"
+              aria-description={selection?.watch ? 'Download only' : undefined}
               onClick={() => void m.accept(t)}
             >
-              Accept
+              {selection?.watch ? 'Download only' : 'Accept'}
             </button>
             <button onClick={() => m.cancel(t, true)}>Decline</button>
           </>

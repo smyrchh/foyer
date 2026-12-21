@@ -9,7 +9,7 @@ import {
   useNavigate,
   useMatch,
 } from 'react-router-dom'
-import { roomIdSchema, type RoomSnapshot } from '@afterhours/contracts'
+import { can, roomIdSchema, type RoomSnapshot } from '@afterhours/contracts'
 import {
   useIdentity,
   useEntryConnection,
@@ -68,7 +68,10 @@ function SessionRoutes() {
   // Visitors can explore the public page and demo without signing in.
   const [entering, setEntering] = useState(
     () =>
-      !!roomId || !!shortId || !!localStorage.getItem('afterhours.username'),
+      !!roomId ||
+      !!shortId ||
+      !!localStorage.getItem('afterhours.username') ||
+      Object.keys(localStorage).some((key) => /^sb-.*-auth-token$/.test(key)),
   )
   const auth = useIdentity(entering || !!roomId || !!shortId)
   const { identity, error: authError, loading: authLoading } = auth
@@ -141,6 +144,13 @@ function SessionRoutes() {
       state(r)
     })
     s.on('room:error', (roomError) => {
+      if (roomError.code === 'SESSION_EXPIRED') {
+        setRestoring(false)
+        setError(
+          'Session expired. Refresh to reconnect. A new anonymous identity cannot recover previous memberships.',
+        )
+        return
+      }
       if (
         !roomError.code.startsWith('ROOM_') &&
         !['MEMBERSHIP_NOT_FOUND', 'RATE_LIMITED'].includes(roomError.code)
@@ -205,9 +215,12 @@ function SessionRoutes() {
     }
     const result = await getAck(socket, 'room:join', {
       roomId,
+      invite: roomIdSchema.safeParse(location.hash.split('#invite=')[1]).data,
       username: username.trim(),
     })
     if (result.ok) {
+      if (location.hash.startsWith('#invite='))
+        history.replaceState(history.state, '', location.pathname)
       setRoom(result.room)
       localStorage.setItem('afterhours.username', username.trim())
       rememberRoom(roomId)
@@ -227,7 +240,15 @@ function SessionRoutes() {
     } else setError(result.error.message)
   }
   const roomActions: Action[] = [
-    { group: 'Room', label: 'Invite to room', run: () => setSharing(true) },
+    ...(room && identity && can(room, identity.userId, 'invite')
+      ? [
+          {
+            group: 'Room',
+            label: 'Invite to room',
+            run: () => setSharing(true),
+          },
+        ]
+      : []),
     ...(connected ? [{ group: 'Room', label: 'Leave room', run: leave }] : []),
   ]
   return (
@@ -242,7 +263,7 @@ function SessionRoutes() {
           path="/r/:code"
           element={
             shortId ? (
-              <Navigate replace to={'/room/' + shortId} />
+              <Navigate replace to={'/room/' + shortId + location.hash} />
             ) : (
               <InvalidInvite />
             )
@@ -322,6 +343,7 @@ function SessionRoutes() {
                         <RoomHeader
                           key={activeRoom.roomId}
                           room={activeRoom}
+                          socket={socket}
                           self={identity?.userId}
                           listening={listening}
                           connected={connected}

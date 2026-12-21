@@ -109,6 +109,26 @@ export class Rate {
   private at = performance.now()
   private base = 0
   private samples = 0
+  private intervals = 0
+  private average = 0
+  get measured() {
+    return this.intervals >= 3
+  }
+  get sustainable() {
+    // Do not mistake one slow verification block for an empty link. Include
+    // elapsed time since the last commit if it exceeds recent block cadence.
+    if (!this.measured) return this.speed
+    return (
+      this.average *
+      Math.min(
+        1,
+        this.cadence / Math.max(1, performance.now() - this.committedAt),
+      )
+    )
+  }
+  private cadence = 0
+  private committedAt = this.at
+  private committedBytes = 0
   get settled() {
     return this.samples >= 4
   }
@@ -116,6 +136,10 @@ export class Rate {
   reset(bytes: number) {
     this.at = performance.now()
     this.base = bytes
+    this.committedBytes = bytes
+    this.committedAt = this.at
+    this.intervals = 0
+    this.average = this.cadence = 0
     this.speed = 0
     this.samples = 0
   }
@@ -123,6 +147,17 @@ export class Rate {
     const now = performance.now()
     const seconds = (now - this.at) / 1000
     if (bytes < this.base) return this.reset(bytes)
+    const elapsed = now - this.committedAt
+    if (bytes > this.committedBytes && elapsed >= 500) {
+      const rate = (1000 * (bytes - this.committedBytes)) / elapsed
+      this.average = this.intervals ? this.average * 0.65 + rate * 0.35 : rate
+      this.cadence = this.intervals
+        ? this.cadence * 0.65 + elapsed * 0.35
+        : elapsed
+      this.intervals++
+      this.committedBytes = bytes
+      this.committedAt = now
+    }
     if (seconds < 0.5) return
     const rate = (bytes - this.base) / seconds
     this.samples = rate > 0 ? this.samples + 1 : 0

@@ -1,3 +1,8 @@
+import { Settings2 } from 'lucide-react'
+import { can } from '@afterhours/contracts'
+import Library from '../transfers/Library'
+import { RoomSettings } from './RoomSettings'
+import type { RoomSocket } from '../../lib/room-socket'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Share2, LogOut, Film, Music2, UsersRound } from 'lucide-react'
@@ -11,6 +16,7 @@ import Transfers from '../transfers/Drawer'
 export default function RoomHeader({
   room,
   self,
+  socket,
   listening,
   connected,
   sharing,
@@ -19,6 +25,7 @@ export default function RoomHeader({
 }: {
   room: RoomSnapshot
   self?: string
+  socket: RoomSocket | null
   listening: boolean
   connected: boolean
   sharing: boolean
@@ -26,6 +33,8 @@ export default function RoomHeader({
   leave: () => void
 }) {
   const { roomId } = room
+  const [settings, configure] = useState(false)
+  const invite = !!self && can(room, self, 'invite')
   const [people, setPeople] = useState(false)
   return (
     <header className="lobby-actions">
@@ -81,20 +90,45 @@ export default function RoomHeader({
             ))}
           </ul>
           <p>
-            The host controls the film. Everyone can invite someone or offer a
-            file.
+            {room.name} ·{' '}
+            {room.persistent ? 'Persistent room' : 'Temporary room'}
           </p>
         </Panel>
       )}
-      <Transfers />
+      <Library self={self} />
       <KeycapButton
-        className="button secondary-button"
-        onClick={() => setSharing(true)}
+        className="transfer-toggle"
+        aria-label="Room settings"
+        onClick={() => configure(true)}
       >
-        <Share2 size={15} /> Invite
+        <Settings2 size={16} />
       </KeycapButton>
-      {sharing && (
-        <Invitation roomId={roomId} close={() => setSharing(false)} />
+      {settings && self && socket && (
+        <RoomSettings
+          room={room}
+          socket={socket}
+          self={self}
+          close={() => configure(false)}
+        />
+      )}
+      <Transfers />
+      {invite && (
+        <>
+          <KeycapButton
+            className="button secondary-button"
+            onClick={() => setSharing(true)}
+          >
+            <Share2 size={15} /> Invite
+          </KeycapButton>
+          {sharing && (
+            <Invitation
+              socket={socket}
+              room={room}
+              roomId={roomId}
+              close={() => setSharing(false)}
+            />
+          )}
+        </>
       )}
       <button
         className="keycap leave-button"

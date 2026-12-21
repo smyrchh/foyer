@@ -1,4 +1,9 @@
-import { roomSnapshotSchema, type RoomSnapshot } from '@afterhours/contracts'
+import {
+  profileSchema,
+  type RoomCreateInput,
+  roomSnapshotSchema,
+  type RoomSnapshot,
+} from '@afterhours/contracts'
 import { supabaseAdmin } from './supabase.js'
 
 async function call(
@@ -48,16 +53,38 @@ function mutate(roomId: string, name: string, args: Record<string, unknown>) {
 }
 
 export const roomManagement = {
-  create(userId: string, username: string) {
-    return call('create_room', {
+  async profile(p_user_id: string, p_username: string | null) {
+    const { data, error } = await supabaseAdmin.rpc('my_profile', {
+      p_user_id,
+      p_username,
+    })
+    if (error) throw error
+    return profileSchema.parse(data)
+  },
+  async manage(
+    p_user_id: string,
+    p_room_id: string,
+    p_input: object,
+  ): Promise<unknown> {
+    const { data, error } = await supabaseAdmin.rpc('manage_room', {
+      p_user_id,
+      p_room_id,
+      p_input,
+    })
+    if (error) throw new RoomServiceError(error.code, error.message)
+    return data
+  },
+  create(userId: string, input: RoomCreateInput) {
+    return call('visit_room', {
       p_user_id: userId,
-      p_username: username,
+      p_input: input,
+      p_room_id: null,
     })
   },
-  join(userId: string, username: string, roomId: string) {
-    return mutate(roomId, 'join_room', {
+  join(userId: string, username: string, roomId: string, invite?: string) {
+    return mutate(roomId, 'visit_room', {
       p_user_id: userId,
-      p_username: username,
+      p_input: { username, invite },
       p_room_id: roomId,
     })
   },

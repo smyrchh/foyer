@@ -11,6 +11,7 @@ import type {
 } from '@afterhours/contracts'
 
 type RoomPlayback = {
+  blockers?: Map<string, number>
   durableVersion?: number
   media: RoomMediaMetadata | null
   readiness: Map<string, MediaParticipantStatus>
@@ -22,12 +23,12 @@ export class PlaybackStateStore {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  version(roomId:string) {
+  version(roomId: string) {
     return this.rooms.get(roomId)?.durableVersion ?? 0
   }
 
-  markSaved(roomId:string, version:number) {
-    this.get(roomId).durableVersion=version
+  markSaved(roomId: string, version: number) {
+    this.get(roomId).durableVersion = version
   }
 
   checkpoint(roomId: string): RoomPlayback {
@@ -118,6 +119,7 @@ export class PlaybackStateStore {
   ) {
     const state = this.get(roomId)
     const media: RoomMediaMetadata = { ...metadata, mediaId: randomUUID() }
+    state.blockers = undefined
     state.media = media
     state.readiness.clear()
     state.readiness.set(hostUserId, 'checking')
@@ -133,18 +135,27 @@ export class PlaybackStateStore {
     return { media, playback: { ...state.playback } }
   }
 
-  removeMedia(input: Pick<PlaybackCommandInput, 'roomId' | 'mediaId' | 'expectedRevision' | 'serverSessionId'>) {
+  removeMedia(
+    input: Pick<
+      PlaybackCommandInput,
+      'roomId' | 'mediaId' | 'expectedRevision' | 'serverSessionId'
+    >,
+  ) {
     const state = this.get(input.roomId)
-    if (input.serverSessionId !== serverSessionId ||
-        state.media?.mediaId !== input.mediaId ||
-        state.playback.revision !== input.expectedRevision)
+    if (
+      input.serverSessionId !== serverSessionId ||
+      state.media?.mediaId !== input.mediaId ||
+      state.playback.revision !== input.expectedRevision
+    )
       throw new PlaybackOperationError('STALE_PLAYBACK')
 
+    state.blockers = undefined
     state.media = null
     state.readiness.clear()
     state.playback = {
       ...state.playback,
       mediaId: null,
+      buffering: undefined,
       isPlaying: false,
       positionSeconds: 0,
       playbackRate: 1,
@@ -173,7 +184,50 @@ export class PlaybackStateStore {
     this.rooms.delete(roomId)
   }
 
-  command(input: PlaybackCommandInput, hostUserId: string): PlaybackState {
+  // Holds belong to this playback revision only. A manual command replaces
+  // the hold, including a deliberate pause at exactly the same position.
+  buffering(room: RoomSnapshot, report?: { user: string; waiting: boolean }) {
+    const state = this.get(room.roomId)
+    const p = state.playback
+    if (!state.media || (!p.isPlaying && !p.buffering)) return
+    const now = this.now()
+    const blockers = (state.blockers ??= new Map())
+    if (report) {
+      if (report.waiting) blockers.set(report.user, now + 15000)
+      else blockers.delete(report.user)
+    }
+    for (const [id, expiry] of blockers) {
+      if (
+        room.policy === 'independent' ||
+        expiry <= now ||
+        state.readiness.get(id) !== 'ready' ||
+        !room.participants.some((m) => m.online && m.userId === id)
+      )
+        blockers.delete(id)
+    }
+    if (Boolean(p.buffering) === Boolean(blockers.size)) return
+    const positionSeconds = Math.min(
+      state.media.durationSeconds,
+      p.positionSeconds +
+        (p.isPlaying ? Math.max(0, now - p.updatedAt) / 1000 : 0),
+    )
+    if (positionSeconds >= state.media.durationSeconds) return
+    state.playback = {
+      ...p,
+      positionSeconds,
+      updatedAt: now,
+      revision: p.revision + 1,
+      isPlaying: !blockers.size,
+      buffering: !!blockers.size,
+    }
+    return this.playback(room.roomId)
+  }
+
+  command(
+    input: PlaybackCommandInput,
+    hostUserId: string,
+    maySeek = true,
+  ): PlaybackState {
     const state = this.get(input.roomId)
     if (!state.media) throw new PlaybackOperationError('MEDIA_NOT_SELECTED')
     if (input.serverSessionId && input.serverSessionId !== serverSessionId)
@@ -186,8 +240,20 @@ export class PlaybackStateStore {
     if (state.readiness.get(hostUserId) !== 'ready')
       throw new PlaybackOperationError('HOST_NOT_READY')
 
+    // A play-only member must not smuggle a seek through the playhead field.
+    if (!maySeek && input.action === 'seek')
+      throw new PlaybackOperationError('NOT_HOST')
+    state.blockers = undefined
+    const anchor = state.playback
+    const projected =
+      anchor.positionSeconds +
+      (anchor.isPlaying ? Math.max(0, this.now() - anchor.updatedAt) / 1000 : 0)
     const positionSeconds = Math.min(
-      input.positionSeconds,
+      maySeek
+        ? input.positionSeconds
+        : input.action === 'play' && projected >= state.media.durationSeconds
+          ? 0
+          : projected,
       state.media.durationSeconds,
     )
     state.playback = {

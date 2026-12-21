@@ -26,7 +26,9 @@ export function useIdentity(enabled: boolean) {
             })
           else if (event === 'SIGNED_OUT') {
             setIdentity(null)
-            setError('Your session expired. Refresh to join again.')
+            setError(
+              'Your session expired. Refresh to sign in again. A new anonymous session cannot recover previous memberships.',
+            )
           }
         })
         unsubscribe = () => listener?.data.subscription.unsubscribe()

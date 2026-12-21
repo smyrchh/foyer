@@ -21,7 +21,7 @@ const links = [
 const questions = [
   [
     'What is Afterhours?',
-    'A private room for watching or listening together. The host can pause, play or skip ahead for everyone.',
+    'A private room for watching or listening together. Choose who can play, pause or skip ahead for everyone.',
   ],
   [
     'Is it free?',
@@ -29,11 +29,11 @@ const questions = [
   ],
   [
     'Do I need an account?',
-    'No. Pick a name and your browser creates an anonymous session.',
+    'No. Pick a name to start an anonymous session. Clearing browser data or switching devices can cost you access to saved rooms.',
   ],
   [
     'Do we need the same file?',
-    'Yes. Two versions of the same movie can have different cuts or timing. Choose a matching file or request a copy in the room and wait for the transfer to finish.',
+    'Yes. Two versions of the same movie can have different cuts or timing. Choose a matching file or request a copy. On desktop Chromium, compatible MP4 files can start after prebuffering while the rest downloads.',
   ],
   [
     'Are my videos uploaded anywhere?',
@@ -53,7 +53,7 @@ const questions = [
   ],
   [
     'What happens if someone disconnects?',
-    'Afterhours tries to reconnect and restore the shared video position while the room is active. After a refresh, reselect your local files. The music queue lasts for the current server session.',
+    'Afterhours tries to reconnect. Persistent rooms save the queue and pause when everyone leaves. After a refresh, reselect your files or use a verified copy from Device library.',
   ],
   [
     'Can we watch Netflix or YouTube?',
@@ -159,7 +159,7 @@ export default function PublicLanding({
             </h1>
             <p>
               Invite up to two friends. Open the same film or song, or send a
-              copy directly in the room. The host keeps everyone in sync.
+              copy directly in the room. Playback stays in sync.
             </p>
             {children}
           </div>

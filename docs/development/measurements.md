@@ -42,3 +42,31 @@ For comparative runs keep file size, browser build, profile mode, disk space and
 ## Database scope
 
 In a separate PostgreSQL 14.24 cluster listening only on a private Unix socket, all five migrations applied to an empty database with a minimal auth.users table and local role stubs. Two concurrent clients competed for the last seat. Exactly one joined and the other received ROOM_FULL. SQL assertions checked table and RPC grants, snapshot version conflicts, guest write rejection, disconnect deadlines, successor selection and access after membership or room expiry. Expiration was simulated by updating deadlines in the temporary cluster. The cluster was stopped. This leaves full Supabase Auth, PostgREST and the configured PostgreSQL 17 image for the [Docker-backed suite](../../supabase/README.md).
+
+### Durable schema checks
+
+On 21 December 2026, `npm run test:database` applied all six migrations in a fresh PostgreSQL 14.24 cluster. The [SQL suite](../../supabase/tests/durable.sql) simulates last departure, expired leases after a 20-day outage, queue restoration, rotated invitations, removal and conflicts. It also runs calls as the service role and tests denials as the authenticated role. Auth users and roles are local stubs. The suite never uses application credentials.
+
+## Progressive playback on loopback
+
+21 December 2026 · macOS arm64 · Node 22.23.4 · Playwright Chromium 159.0.8154.6. Run `npm run benchmark:progressive`. The [test](../../e2e/transfers.spec.ts) generates 105 seconds of 640 × 360 video at 24 fps with FFmpeg testsrc2, libx264, AAC tone and fast-start MP4. Two independent contexts use the local authentication fixture and real Socket.IO and WebRTC. The receiver injects a 420 ms delay per disk write to keep delivery observable. These are single-run observations on a development machine. They cannot predict internet or relay performance.
+
+| Observation | Result |
+| --- | ---: |
+| Original size | 27,383,968 B |
+| Watch click to enabled Join playback | 7.13 s |
+| Watch click to observed decoded frame and playhead beyond 250 ms | 8.09 s |
+| Committed at that observation | 11,655,328 B (42.6%) |
+| Absolute difference of two clock samples before interruption | 4 ms |
+| Closing the receiving channel to a new advancing ACK | 1.13 s |
+| Seek to 85 s through observation of a frame past 84 s | 6.96 s |
+| Waiting to playing events, including coordinated pause during the seek | 1 interval, 10.15 s |
+| Acceptance through completion, including interruption | 18.78 s (1.39 MiB/s) |
+| Last ACK to verification completion message | 426 ms |
+| Largest sampled receiver page JS heap | 42.9 MiB |
+| Receiver CDP TaskDuration increase | 0.60 s |
+| Estimated origin usage after completion | 27,466,298 B |
+
+The observation includes automated Join and Play actions and polling. A frame callback can precede the test's playhead threshold. The seek also completed before all file bytes were committed. The same MediaSource remained attached after verification and the exported file's SHA-256 matched. An ACK-to-message interval includes signaling. The storage estimate includes about 82 kB beyond the original, including other origin data. Heap and task samples exclude worker, codec and network costs. Clock samples include browser automation skew.
+
+In a separate run the sender paced actual binary sends to 200 KiB/s with one receiver. At 4,315,296 bytes committed, 16.08 seconds separated the first and latest ACK. The viewer saw the slow connection warning with admission disabled. Releasing the limit allowed admission and a matching export. This controls application sends, without emulating packet loss, variable RTT or a cellular network. See [admission and recovery](../architecture/progressive.md).

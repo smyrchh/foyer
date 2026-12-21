@@ -1,4 +1,6 @@
+import { temporaryStorage } from './temporary'
 import {
+  can,
   transferVersion,
   type RoomSnapshot,
   type SignalBody,
@@ -14,6 +16,9 @@ import {
   removeManifest,
   storedFile,
   storageLock,
+  holdFile,
+  touchCopy,
+  library,
   type Manifest,
 } from './manifest'
 import { Signaling } from './signaling'
@@ -37,6 +42,39 @@ type Action =
 const uuid = () => crypto.randomUUID()
 
 export class TransferManager {
+  private hashing = new WeakMap<
+    File,
+    { result: Promise<string>; disk: Disk; watchers: Set<Task> }
+  >()
+  private hash(file: File, t: Task) {
+    let batch = this.hashing.get(file)
+    if (!batch) {
+      const watchers = new Set<Task>()
+      const disk = new Disk((bytes) => {
+        for (const row of watchers) row.checked = bytes
+        this.changed()
+      })
+      const result = disk
+        .run<string>({ op: 'hash', source: file })
+        .finally(() => {
+          if (this.hashing.get(file)?.disk === disk) this.hashing.delete(file)
+          disk.stop()
+        })
+      batch = { result, disk, watchers }
+      this.hashing.set(file, batch)
+    }
+    const work = batch
+    work.watchers.add(t)
+    t.unhash = () => {
+      work.watchers.delete(t)
+      if (!work.watchers.size && this.hashing.get(file) === work) {
+        this.hashing.delete(file)
+        work.disk.stop()
+      }
+    }
+    return work.result
+  }
+  readonly usage = new AbortController()
   private sessions = new Map<string, Peer>()
   private scheduler = new Scheduler()
   private signaling: Signaling
@@ -53,6 +91,53 @@ export class TransferManager {
   tasks: Task[] = []
   issue = ''
   opened = false
+  private copies: Manifest[] = []
+  private reading = false
+  match(fingerprint: string) {
+    return this.copies.find(
+      (m) => m.fingerprint === fingerprint && m.phase === 'completed',
+    )
+  }
+  async reuse(m: Manifest, key: string) {
+    if (this.reading) return
+    this.reading = true
+    const disk = new Disk()
+    const checking = new AbortController()
+    const abort = () => {
+      checking.abort()
+      disk.stop()
+    }
+    this.usage.signal.addEventListener('abort', abort, { once: true })
+    try {
+      this.usage.signal.throwIfAborted()
+      this.message('Verifying the device copy…')
+      await holdFile(m.key, checking.signal)
+      const file = await storedFile(m)
+      if (
+        (await disk.run<string>({ op: 'hash', source: file })) !== m.file.hash
+      )
+        throw new Error()
+      const asset = this.catalog.assets.get(key)
+      if (!asset || asset.fingerprint !== m.fingerprint) throw new Error()
+      await holdFile(m.key, this.usage.signal)
+      // A different room may now own the manifest. Only touch its latest
+      // version under that room's lock, preserving pin and retention changes.
+      const local = this.tasks.find((t) => t.m.key === m.key)
+      if (local) await checkpoint(local.m)
+      else await touchCopy(m)
+      this.usage.signal.throwIfAborted()
+      this.close()
+      await asset.open(file)
+    } catch {
+      this.copies = this.copies.filter((item) => item !== m)
+      this.message('Device copy unavailable. Request a new transfer.')
+    } finally {
+      this.usage.signal.removeEventListener('abort', abort)
+      abort()
+      this.reading = false
+    }
+  }
+  draft?: File
   selected = ''
   note = ''
   constructor(
@@ -91,6 +176,7 @@ export class TransferManager {
     this.changed()
   }
   close = () => {
+    this.draft = undefined
     this.opened = false
     this.changed()
   }
@@ -127,6 +213,15 @@ export class TransferManager {
   private async init() {
     try {
       await checkSupport()
+      void navigator.storage
+        .getDirectory()
+        .then(temporaryStorage)
+        .catch(() => {
+          if (this.running)
+            this.message(
+              'Temporary file cleanup was interrupted. Reopen Device library to retry.',
+            )
+        })
       if (!this.running) return
       await navigator.locks.request(
         storageLock(this.self, this.room.roomId),
@@ -183,6 +278,10 @@ export class TransferManager {
             }
             this.tasks.push(task)
           }
+          this.copies = (await library(this.self)).filter(
+            (m) => m.phase === 'completed',
+          )
+          if (!this.running) return
           this.initialized = true
           this.signaling.bind(this.socket)
           this.timer = window.setInterval(() => this.tick(), 1000)
@@ -218,6 +317,7 @@ export class TransferManager {
     this.changed()
   }
   stop() {
+    this.usage.abort()
     this.running = false
     this.signaling.bind()
     this.catalog.stop()
@@ -387,6 +487,8 @@ export class TransferManager {
     return t
   }
   send(peer: string, file: File, media?: MediaRef) {
+    if (!can(this.room, this.self, 'offer'))
+      return this.message('Room settings restrict file offers.')
     if (!this.initialized || !this.signaling.has(peer))
       return this.message('Wait for the recipient to connect.')
     if (!this.roomForAnother())
@@ -423,11 +525,8 @@ export class TransferManager {
     try {
       if (file.size !== t.m.file.size)
         throw new Error('Wrong original. File size differs.')
-      const disk = (t.disk = new Disk((n) => {
-        t.checked = n
-        this.changed()
-      }))
-      const hash = await disk.run<string>({ op: 'hash', source: file })
+      const hash = await this.hash(file, t)
+      t.unhash = undefined
       if (generation !== t.generation) return
       if (t.m.file.hash && hash !== t.m.file.hash)
         throw new Error('Wrong original. File contents differ.')
@@ -588,6 +687,10 @@ export class TransferManager {
       }
       if (t.generation !== generation) return
       t.m.phase = 'accepted'
+      const asset = this.catalog.assets.get(t.m.file.media?.key ?? '')
+      const duration = asset?.duration
+      if (asset?.fingerprint) t.m.fingerprint = asset.fingerprint
+      if (duration) t.m.duration = duration
       await checkpoint(t.m)
       if (t.generation !== generation) return
       t.busy = false
@@ -652,17 +755,23 @@ export class TransferManager {
     t.m.phase = phase
     if (phase === 'completed') {
       t.bytes = t.m.file.size
-      if (!t.sending) this.notify(t, 'finished')
+      if (!t.sending) {
+        this.copies.unshift(t.m)
+        this.notify(t, 'finished')
+      }
     }
     this.remember(t)
     this.prune(t.m.peer)
     this.changed()
   }
   async remove(t: Task) {
+    if (t.busy)
+      return this.message('Stop checking this copy before removing it.')
     if (!terminal(t.status)) this.cancel(t)
     t.stop()
     try {
       await removeManifest(t.m)
+      this.copies = this.copies.filter((m) => m.key !== t.m.key)
       this.tombstones.add(t.m.id)
       if (this.tombstones.size > 256)
         this.tombstones.delete(this.tombstones.values().next().value!)
@@ -722,6 +831,7 @@ export class TransferManager {
           return this.message(
             'This selection changed. Save the file to keep a copy.',
           )
+        await holdFile(t.m.key, this.usage.signal)
         opening = true
         this.close()
         await asset.open(file)

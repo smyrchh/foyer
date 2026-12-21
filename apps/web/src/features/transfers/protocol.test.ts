@@ -181,6 +181,14 @@ it('validates persistent identities, expiry and safe names', () => {
     },
   }
   const manifest = manifestSchema.parse(m)
+  expect(
+    expired({ ...manifest, pinned: true, phase: 'completed' }, 90 * 86400000),
+  ).toBe(false)
+  for (const retainDays of [2, 7, 30] as const) {
+    const file = { ...manifest, phase: 'completed' as const, retainDays }
+    expect(expired(file, file.touched + retainDays * 86400000)).toBe(false)
+    expect(expired(file, file.touched + retainDays * 86400000 + 1)).toBe(true)
+  }
   expect(expired(manifest, 86400000)).toBe(false)
   expect(expired(manifest, 3 * 86400000)).toBe(true)
   expect(expired({ ...manifest, phase: 'completed' }, 3 * 86400000)).toBe(false)

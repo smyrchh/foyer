@@ -7,6 +7,10 @@ import type {
 } from '@afterhours/contracts'
 import {
   roomCreateSchema,
+  membersSchema,
+  settingsSchema,
+  usernameSchema,
+  roomIdSchema,
   roomJoinSchema,
   roomLeaveSchema,
   roomSyncSchema,
@@ -49,6 +53,7 @@ function forget(roomId: string, socket: RoomSocket) {
 function fail(error: unknown): RoomAck {
   if (error instanceof RoomServiceError) {
     const allowed = [
+      'INVITE_REQUIRED',
       'ROOM_NOT_FOUND',
       'ROOM_EXPIRED',
       'ROOM_CLOSED',
@@ -59,6 +64,7 @@ function fail(error: unknown): RoomAck {
     const code =
       allowed.find((item) => error.message.includes(item)) ?? error.code
     const messages: Record<string, string> = {
+      INVITE_REQUIRED: 'Ask a member for a current invitation link.',
       ROOM_NOT_FOUND: 'That room could not be found.',
       ROOM_EXPIRED: 'That room has expired.',
       ROOM_CLOSED: 'That room is closed.',
@@ -96,6 +102,14 @@ async function publish(
   room: RoomSnapshot,
   event: 'room:created' | 'room:joined' | 'room:state' | 'room:presence',
 ) {
+  if (
+    room.persistent &&
+    !room.participants.some((p) => p.online) &&
+    !io.sockets.adapter.rooms.get(room.roomId)?.size
+  ) {
+    clearPlaybackRoom(room.roomId)
+    musicStore.clear(room.roomId)
+  }
   io.to(room.roomId).emit(event, room)
 }
 
@@ -118,6 +132,91 @@ export function registerRoomEvents(
   }
   io.on('connection', (socket) => {
     const s = socket as RoomSocket
+    s.on('profile', async (name, ack) => {
+      if (typeof ack !== 'function') return
+      const parsed = usernameSchema.nullable().safeParse(name)
+      try {
+        if (!allowOperation(s.data.userId) || !parsed.success) throw new Error()
+        ack({
+          ok: true,
+          value: await roomManagement.profile(s.data.userId, parsed.data),
+        })
+      } catch {
+        ack({
+          ok: false,
+          error: {
+            code: 'PROFILE',
+            message: 'Could not load your profile. Reconnect and try again.',
+          },
+        })
+      }
+    })
+    s.on('room:settings', async (input, ack) => {
+      if (typeof ack !== 'function') return
+      try {
+        const q = settingsSchema.parse(input)
+        if (!allowOperation(s.data.userId) || !s.rooms.has(q.roomId))
+          throw new Error()
+        const result = await roomManagement.manage(s.data.userId, q.roomId, q)
+        if (q.action === 'members')
+          return ack({
+            ok: true,
+            value: { members: membersSchema.parse(result) },
+          })
+        if (q.action === 'invite') {
+          const token = roomIdSchema.safeParse(
+            (result as { invite?: unknown })?.invite,
+          ).data
+          return ack({ ok: true, value: { invite: token } })
+        }
+        const evict =
+          q.action === 'delete' ||
+          q.action === 'quit' ||
+          q.action === 'removeMember'
+        if (evict) {
+          for (const raw of io.sockets.sockets.values()) {
+            const peer = raw as RoomSocket
+            if (
+              !peer.rooms.has(q.roomId) ||
+              (q.action !== 'delete' &&
+                peer.data.userId !==
+                  (q.action === 'removeMember' ? q.target : s.data.userId))
+            )
+              continue
+            await peer.leave(q.roomId)
+            forget(q.roomId, peer)
+            peer.data.activeRoom = undefined
+            resetPlaybackMember(q.roomId, peer.data.userId)
+            peer.emit('room:error', {
+              code: 'MEMBERSHIP_NOT_FOUND',
+              message:
+                q.action === 'delete'
+                  ? 'Room deleted.'
+                  : 'Room membership ended.',
+            })
+          }
+        }
+        if (q.action === 'delete') {
+          clearPlaybackRoom(q.roomId)
+          musicStore.clear(q.roomId)
+        } else
+          await publish(
+            io,
+            await roomManagement.snapshot(q.roomId),
+            'room:state',
+          )
+        ack({ ok: true, value: {} })
+      } catch {
+        ack({
+          ok: false,
+          error: {
+            code: 'SETTINGS',
+            message:
+              'Room access or settings changed. Check your permissions and try again.',
+          },
+        })
+      }
+    })
     s.on('room:create', async (input, ack) => {
       if (typeof ack !== 'function') return
       if (!allowOperation(s.data.userId))
@@ -134,10 +233,7 @@ export function registerRoomEvents(
           fail(new RoomServiceError('INVALID_USERNAME', 'INVALID_USERNAME')),
         )
       try {
-        const room = await roomManagement.create(
-          s.data.userId,
-          parsed.data.username,
-        )
+        const room = await roomManagement.create(s.data.userId, parsed.data)
         if (!s.connected) return
         await leavePreviousRoom(s, room.roomId)
         if (!s.connected) return
@@ -180,6 +276,7 @@ export function registerRoomEvents(
           s.data.userId,
           parsed.data.username,
           parsed.data.roomId,
+          parsed.data.invite,
         )
         if (!s.connected) return
         await leavePreviousRoom(s, room.roomId)
@@ -250,12 +347,15 @@ export function registerRoomEvents(
             'MEMBERSHIP_NOT_FOUND',
             'MEMBERSHIP_NOT_FOUND',
           )
-        const lastSocket = socketsByMember.get(key(parsed.data.roomId,s.data.userId))?.size === 1
+        const lastSocket =
+          socketsByMember.get(key(parsed.data.roomId, s.data.userId))?.size ===
+          1
         const room = lastSocket
           ? await roomManagement.leave(s.data.userId, parsed.data.roomId)
           : await roomManagement.snapshot(parsed.data.roomId)
         await s.leave(parsed.data.roomId)
-        if (forget(parsed.data.roomId, s)) resetPlaybackMember(parsed.data.roomId, s.data.userId)
+        if (forget(parsed.data.roomId, s))
+          resetPlaybackMember(parsed.data.roomId, s.data.userId)
         if (room?.status === 'closed') {
           clearPlaybackRoom(parsed.data.roomId)
           musicStore.clear(parsed.data.roomId)
@@ -278,25 +378,28 @@ export function registerRoomEvents(
         reportFailure(s, ack, error)
       }
     })
-    let renewing=false
+    let renewing = false
     const heartbeat = setInterval(async () => {
       const roomId = s.data.activeRoom
       if (!roomId || !s.rooms.has(roomId) || renewing) return
       try {
-        renewing=true
+        renewing = true
         const room = await roomManagement.renew(s.data.userId, roomId)
-        if(s.rooms.has(roomId)) await publish(io, room, 'room:state')
+        if (s.rooms.has(roomId)) await publish(io, room, 'room:state')
       } catch (error) {
-        const failure=fail(error)
-        if (!failure.ok && s.rooms.has(roomId) &&
-          ['ROOM_EXPIRED','MEMBERSHIP_NOT_FOUND'].includes(failure.error.code)) {
+        const failure = fail(error)
+        if (
+          !failure.ok &&
+          s.rooms.has(roomId) &&
+          ['ROOM_EXPIRED', 'MEMBERSHIP_NOT_FOUND'].includes(failure.error.code)
+        ) {
           await s.leave(roomId)
-          if (forget(roomId,s)) resetPlaybackMember(roomId,s.data.userId)
-          s.data.activeRoom=undefined
-          s.emit('room:error',failure.error)
+          if (forget(roomId, s)) resetPlaybackMember(roomId, s.data.userId)
+          s.data.activeRoom = undefined
+          s.emit('room:error', failure.error)
         }
       } finally {
-        renewing=false
+        renewing = false
       }
     }, 10000)
     s.on('disconnect', async () => {
@@ -305,7 +408,7 @@ export function registerRoomEvents(
       if (!roomId || !forget(roomId, s)) return
       try {
         const room = await roomManagement.disconnect(s.data.userId, roomId)
-        if(socketsByMember.has(key(roomId,s.data.userId))) return
+        if (socketsByMember.has(key(roomId, s.data.userId))) return
         if (room.status === 'closed') {
           clearPlaybackRoom(roomId)
           musicStore.clear(roomId)

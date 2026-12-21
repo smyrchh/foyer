@@ -285,3 +285,57 @@ it('requires the current host, session, revision and selection to clear room med
   ).toMatchObject({ ok: true })
   expect(await ack(host, 'media:remove', input)).toMatchObject({ ok: false })
 })
+
+it('checks changed grants against every video and queue command', async () => {
+  const context = await startServer()
+  const viewer = await client(context, 'viewer-user')
+  try {
+    currentRoom.grants = ['video', 'play']
+    const selected = await ack<
+      FeatureAck<{ mediaState: { media: { mediaId: string } } }>
+    >(viewer, 'media:select', { roomId, media: metadata })
+    if (!selected.ok) throw new Error('authorized selection rejected')
+    const { mediaId } = selected.value.mediaState.media
+    await ack(viewer, 'media:ready', { roomId, mediaId, status: 'ready' })
+    const payload = {
+      roomId,
+      mediaId,
+      positionSeconds: 20,
+      expectedRevision: 1,
+    }
+    expect(
+      await ack(viewer, 'playback:command', { ...payload, action: 'seek' }),
+    ).toMatchObject({ ok: false })
+    expect(
+      await ack(viewer, 'playback:command', { ...payload, action: 'play' }),
+    ).toMatchObject({ ok: true, value: { positionSeconds: 0 } })
+    currentRoom.grants = []
+    expect(
+      await ack(viewer, 'playback:command', {
+        ...payload,
+        action: 'pause',
+        expectedRevision: 2,
+      }),
+    ).toMatchObject({ ok: false })
+    const {
+      value: { state },
+    } = await ack<{ value: { state: MusicState } }>(viewer, 'music:sync', {
+      roomId,
+    })
+    const queue = {
+      roomId,
+      revision: state.revision,
+      serverSessionId: state.serverSessionId,
+      action: { type: 'repeat', mode: 'all' },
+    }
+    expect(await ack(viewer, 'music:command', queue)).toMatchObject({
+      ok: false,
+    })
+    currentRoom.grants = ['repeat']
+    expect(await ack(viewer, 'music:command', queue)).toMatchObject({
+      ok: true,
+    })
+  } finally {
+    delete currentRoom.grants
+  }
+})

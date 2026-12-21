@@ -238,6 +238,9 @@ export class Download extends Flow {
     this.disk = new Disk(hooks.checking)
     this.ranges = new VerifiedRanges(m.file)
   }
+  get readable() {
+    return this.ready && !this.stopped
+  }
   get contiguous() {
     return this.ranges.contiguous
   }
@@ -381,6 +384,7 @@ export class Download extends Flow {
     })
     if (this.stopped) return
     if (invalid.length) {
+      this.ready = false
       await invalidate(this.m.key, invalid)
       if (!this.stopped)
         this.hooks.fail(
@@ -393,8 +397,10 @@ export class Download extends Flow {
         'File identity mismatch. Discard this copy and ask for a new offer.',
         true,
       )
+    this.ready = false
     await this.disk.run({ op: 'close' })
     if (this.stopped) return
+    this.m.received = Date.now()
     await checkpoint({ ...this.m, phase: 'completed' })
     if (this.stopped) return
     try {

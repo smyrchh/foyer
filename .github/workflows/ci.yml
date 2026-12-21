@@ -17,6 +17,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run typecheck:e2e
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg postgresql
+      - name: Exercise migrations in a disposable cluster
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          npm run test:database
       - run: npx playwright install --with-deps chromium
       - run: npm run docs:check
       - run: npm run test:e2e

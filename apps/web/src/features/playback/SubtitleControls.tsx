@@ -1,4 +1,4 @@
-import { MediaTransfer } from '../transfers/integration'
+import { useLibraryTarget, MediaTransfer } from '../transfers/integration'
 import {
   useImperativeHandle,
   useCallback,
@@ -409,6 +409,7 @@ export default function SubtitleControls({
     }
   }
 
+  useLibraryTarget('subtitle',file=>chooseFile(file))
   async function chooseFile(file?: File, matching?: SubtitleMetadata) {
     if (!file) return
     onError('')
@@ -485,7 +486,7 @@ export default function SubtitleControls({
       {track && (
         <MediaTransfer
           asset={{
-            key: track.subtitleId,
+            key: track.subtitleId,fingerprint:track.fingerprint,
             kind: 'subtitle',
             title: track.filename,
             file: localStatus === 'ready' ? sharingFile : undefined,

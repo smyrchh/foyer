@@ -1,6 +1,6 @@
 # Local video preparation
 
-The Watch room has one timeline and a separate media pipeline on each device. The browser selects a local source for the existing HTML video element. The host still controls the timeline. A viewer can choose another audio language without changing the host's selection or the playback revision.
+The Watch room has one timeline and a separate media pipeline on each device. The browser selects a local source for the existing HTML video element. The room grants determine who can control the timeline. A viewer can choose another audio language without changing the host's selection or the playback revision.
 
 ## From file to frame
 
@@ -42,6 +42,6 @@ See [testing](../TESTING.md) for the local suite and the manual watch-room proce
 
 See [measurement methods and limitations](development/measurements.md).
 
-## Verified transfers and future inputs
+## Progressive inputs
 
-The transfer drawer can supply a completed, verified original to the same local selection handler. All preparation paths above remain local. Partial files are never attached to the video. The [range-driven input proposal](TRANSFERS.md#next-milestone--range-driven-playback) covers future Mediabunny CustomSource reads, keyframes, indexes and seek cancellation.
+[Verified reads and admission](architecture/progressive.md) extend the same worker pipeline with a range source for fast-start MP4. Other combinations require completed files.
