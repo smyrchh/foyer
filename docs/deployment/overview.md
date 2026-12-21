@@ -23,7 +23,7 @@ Render builds the server workspace, listens on the assigned port and serves `/he
 ## Connectivity checklist
 
 1. Configure server `STUN_URLS` for discovery beyond a LAN. Empty settings give no external ICE service. Direct connections can still fail behind restrictive NATs.
-2. For a compatible TURN REST service, provide `TURN_URLS` and the shared `TURN_SECRET` to Node only. The authenticated, rate-limited `transfer:ice` socket request returns temporary credentials with a ten-minute lifetime. `TURN_RELAY_ONLY=true` requires a working relay. Set relay bandwidth and allocation quotas separately.
+2. [Configure a relay on Node](../DEPLOYMENT.md#server-configuration) using Cloudflare Realtime (`TURN_KEY_ID` and `TURN_KEY_API_TOKEN`) or coturn (`TURN_URLS` and `TURN_SECRET`). The authenticated, rate-limited `transfer:ice` socket request returns temporary credentials. Keep `TURN_RELAY_ONLY=false` to allow direct connections. Set relay bandwidth and allocation quotas separately.
 3. Check the chosen route in the drawer. Attempt direct and forced-relay tests on disposable infrastructure. Two recipients require two outbound copies. Relaying incurs additional traffic and potential costs. Browser storage quota and worker performance can limit throughput.
 4. Before releasing, test invite reloads, token refresh, room restoration, export, mobile controls and playback on separate networks. Monitor errors by category. Exclude raw signaling, names, invite links and secrets from telemetry.
 

@@ -222,11 +222,18 @@ Configure these optional variables only on Render or the local **server** proces
 | Variable | Meaning |
 | --- | --- |
 | STUN_URLS | Operator-approved STUN URLs such as stun:stun.example.org:3478. The provider can observe connection metadata |
+| TURN_KEY_ID | Cloudflare Realtime TURN key ID (`uid`) |
+| TURN_KEY_API_TOKEN | Secret issued with that TURN key. Keep this on the server |
 | TURN_URLS | Optional TURN URLs such as turn:relay.example.org:3478?transport=udp,turns:relay.example.org:443?transport=tcp |
 | TURN_SECRET | High-entropy shared secret of at least 24 characters, matching the relay's REST shared-secret configuration |
 | TURN_RELAY_ONLY | true forces relay candidates and requires configured TURN. Defaults to false |
 
-Use a provider compatible with the [coturn time-limited credential scheme](https://github.com/coturn/coturn/wiki/turnserver). Enable shared-secret authentication, set a realm and match the private secret on the server and relay. Use synchronized clocks and valid TLS certificates for turns. The authenticated, rate-limited `transfer:ice` Socket.IO endpoint generates credentials valid for ten minutes. A new connection requests new configuration. Provider refresh policies can cause long relayed sessions to reconnect. Never put a permanent password or REST secret in Pages, Vite, client logs or the repository.
+Choose one TURN provider. Mixing configurations prevents startup.
+
+- **Cloudflare Realtime** — Set both key variables and leave `TURN_URLS` and `TURN_SECRET` empty. Node requests [temporary ICE credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/) for one hour. If `STUN_URLS` is empty, discovery uses `stun:stun.cloudflare.com:3478`. A failed provider request or four-second timeout leaves direct connections available unless relay-only mode is enabled.
+- **[coturn](https://github.com/coturn/coturn/wiki/turnserver)** — Set `TURN_URLS` and `TURN_SECRET` and leave both Cloudflare variables empty. Enable shared-secret authentication, set a realm and match the private secret on the server and relay. Use synchronized clocks and valid TLS certificates for turns. Node signs credentials valid for ten minutes.
+
+The authenticated, rate-limited `transfer:ice` Socket.IO request requires two online room members with active transfer sessions. A new connection requests fresh configuration. Provider refresh policies can cause long relayed sessions to reconnect. Never put a permanent token or shared secret in Pages, Vite, client logs or the repository.
 
 Keep TURN optional. A relay forwards encrypted media bytes and can incur substantial traffic costs. Apply per-user and total allocation quotas, bandwidth caps and network destination restrictions at the relay. Deny private, loopback, link-local and multicast destinations on public deployments. Limit public ingress to configured listen and allocation ports. Monitor allocation failures, total traffic and costs without recording SDP, ICE addresses, room IDs, filenames or credentials. Endpoint rate limits cannot enforce a bandwidth budget. A sender serving two recipients uploads approximately two originals. TURN additionally handles ingress and egress for relayed traffic.
 

@@ -10,9 +10,9 @@ import type {
 } from '@afterhours/contracts'
 import { iceProvider, registerTransfers } from './transfers.js'
 
-it('issues time-limited relay credentials without exposing the permanent key', () => {
+it('issues time-limited relay credentials without exposing the permanent key', async () => {
   const secret = randomUUID()
-  const config = iceProvider({
+  const config = await iceProvider({
     STUN_URLS: 'stun:localhost:3478',
     TURN_URLS: 'turns:localhost:443?transport=tcp',
     TURN_SECRET: secret,
@@ -30,6 +30,75 @@ it('issues time-limited relay credentials without exposing the permanent key', (
   expect(JSON.stringify(config)).not.toContain(secret)
   expect(() => iceProvider({ TURN_URLS: 'turn:host:1234' })).toThrow()
   expect(() => iceProvider({ STUN_URLS: 'stun:user@host' })).toThrow()
+})
+
+it('requests short-lived Cloudflare credentials without forwarding the long-lived key', async () => {
+  const source = { TURN_KEY_ID: 'demo-key', TURN_KEY_API_TOKEN: randomUUID() }
+  const url = 'turns:turn.cloudflare.com:443?transport=tcp'
+  const temporary = {
+    urls: [url],
+    username: 'temporary-user',
+    credential: 'temporary-password',
+  }
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json(
+      {
+        iceServers: [
+          { urls: ['stun:stun.cloudflare.com:3478'] },
+          {
+            ...temporary,
+            urls: [url, 'turn:untrusted.invalid:3478'],
+            extra: source.TURN_KEY_API_TOKEN,
+          },
+        ],
+      },
+      { status: 201 },
+    ),
+  )
+  try {
+    const config = await iceProvider(source)('alice')
+    expect(request).toHaveBeenCalledWith(
+      'https://rtc.live.cloudflare.com/v1/turn/keys/demo-key/credentials/generate-ice-servers',
+      expect.objectContaining({
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify({ ttl: 3600 }),
+        headers: expect.objectContaining({
+          Authorization: 'Bearer ' + source.TURN_KEY_API_TOKEN,
+        }),
+      }),
+    )
+    expect(config).toEqual({
+      iceTransportPolicy: 'all',
+      iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }, temporary],
+    })
+    expect(
+      await iceProvider({ ...source, TURN_RELAY_ONLY: 'true' })('bob'),
+    ).toEqual({ iceTransportPolicy: 'relay', iceServers: [temporary] })
+    expect(() => iceProvider({ TURN_KEY_ID: 'only' })).toThrow()
+    expect(() => iceProvider({ ...source, TURN_SECRET: 'mixed' })).toThrow()
+    request.mockRejectedValueOnce(new Error('timeout'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await iceProvider(source)('alice')).toEqual({
+        iceTransportPolicy: 'all',
+        iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }],
+      })
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+    request.mockResolvedValueOnce(new Response('Denied', { status: 403 }))
+    await expect(
+      iceProvider({ ...source, TURN_RELAY_ONLY: 'true' })('bob'),
+    ).rejects.toThrow('TURN request failed')
+    request.mockResolvedValueOnce(Response.json({ iceServers: [] }))
+    await expect(
+      iceProvider({ ...source, TURN_RELAY_ONLY: 'true' })('bob'),
+    ).rejects.toThrow('No Cloudflare TURN servers')
+  } finally {
+    request.mockRestore()
+  }
 })
 
 it('authorizes both members, targets one leased socket and rejects stale, oversized and unauthorized signaling', async () => {
@@ -59,7 +128,8 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
   server.on('connection', (s) => {
     s.join(roomId)
   })
-  registerTransfers(server, async () => room, iceProvider({}))
+  const provideIce = vi.fn(iceProvider({}))
+  registerTransfers(server, async () => room, provideIce)
   const sockets: Socket[] = []
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
   try {
@@ -83,6 +153,11 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
         session: sessions[index],
       })
       expect(reply.ok).toBe(index !== 3)
+      if (index === 0) {
+        const alone = await request(0, 'ice', { roomId, session: sessions[0] })
+        expect(alone.ok).toBe(false)
+        expect(provideIce).not.toHaveBeenCalled()
+      }
     }
     const delivered = vi.fn<(m: PrivateSignal) => void>(),
       unexpected = vi.fn()
@@ -144,7 +219,8 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     expect((await request(2, 'signal', offer)).ok).toBe(false)
     delete room.grants
     const ice = () => request(0, 'ice', { roomId, session: sessions[0] })
-    for (let i = 0; i < 12; i++) expect((await ice()).ok).toBe(true)
+    // The denied solo request above also counts against the rate limit.
+    for (let i = 0; i < 11; i++) expect((await ice()).ok).toBe(true)
     expect((await ice()).ok).toBe(false)
     const member = server.sockets.sockets.get(sockets[2].id!)!
     member.data.tokenExpiry = Date.now() + 3000

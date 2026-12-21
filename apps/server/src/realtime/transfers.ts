@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createHmac } from 'node:crypto'
 import type { Server } from 'socket.io'
 import {
@@ -18,6 +19,59 @@ type Binding = {
   until: number
   sequence: number
 }
+// Only return temporary credentials for Cloudflare's documented relay hosts.
+// Ignore any additional fields, including provider diagnostics.
+const cloudflareResponse = z.object({
+  iceServers: z
+    .array(
+      z.object({
+        urls: z.array(z.string().max(256)).max(12),
+        username: z.string().min(1).max(1024).optional(),
+        credential: z.string().min(1).max(1024).optional(),
+      }),
+    )
+    .max(8),
+})
+async function cloudflareIce(
+  key: string,
+  token: string,
+  relay: boolean,
+  stun: string[],
+): Promise<IceConfig> {
+  const response = await fetch(
+    'https://rtc.live.cloudflare.com/v1/turn/keys/' +
+      key +
+      '/credentials/generate-ice-servers',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ttl: 3600 }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    },
+  )
+  if (!response.ok) throw new Error('TURN request failed')
+  const { iceServers } = cloudflareResponse.parse(await response.json())
+  const relays = iceServers.flatMap(({ urls, username, credential }) => {
+    if (!username || !credential || username === token || credential === token)
+      return []
+    const approved = urls.filter((url) =>
+      /^turns?:turn[.]cloudflare[.]com:(3478|5349|443|80)[?]transport=(udp|tcp)$/.test(
+        url,
+      ),
+    )
+    return approved.length ? [{ urls: approved, username, credential }] : []
+  })
+  if (!relays.length) throw new Error('No Cloudflare TURN servers')
+  return {
+    iceTransportPolicy: relay ? 'relay' : 'all',
+    iceServers: relay ? relays : [{ urls: stun }, ...relays],
+  }
+}
+
 export function iceProvider(source: NodeJS.ProcessEnv) {
   const servers = (value: string | undefined, pattern: RegExp) => {
     const urls =
@@ -36,12 +90,38 @@ export function iceProvider(source: NodeJS.ProcessEnv) {
   )
   const secret = source.TURN_SECRET
   const relay = source.TURN_RELAY_ONLY === 'true'
+  const key = source.TURN_KEY_ID?.trim()
+  const token = source.TURN_KEY_API_TOKEN?.trim()
+  if (key || token) {
+    if (
+      !key ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(key) ||
+      !token ||
+      turn.length ||
+      secret
+    )
+      throw new Error(
+        'Set both Cloudflare TURN keys and leave TURN_URLS and TURN_SECRET empty',
+      )
+    const discovery = stun.length ? stun : ['stun:stun.cloudflare.com:3478']
+    return async (): Promise<IceConfig> => {
+      try {
+        return await cloudflareIce(key, token, relay, discovery)
+      } catch (error) {
+        if (relay) throw error
+        console.warn(
+          'Cloudflare TURN unavailable. Trying direct connections only.',
+        )
+        return { iceTransportPolicy: 'all', iceServers: [{ urls: discovery }] }
+      }
+    }
+  }
   if (
     (relay && !turn.length) ||
     (turn.length && (!secret || secret.length < 24))
   )
     throw new Error('Configure TURN URLs and a server-side shared secret')
-  return (userId: string): IceConfig => {
+  return async (userId: string): Promise<IceConfig> => {
     const iceServers: IceConfig['iceServers'] = stun.length
       ? [{ urls: stun }]
       : []
@@ -188,12 +268,30 @@ export function registerTransfers(
       if (typeof ack !== 'function') return
       const q = limits(uid)
       const data = transferLeaseSchema.safeParse(raw).data
-      if (!data || !q || ++q.ice > 12 || !(await authorized(data.roomId)))
+      if (!data || !q || ++q.ice > 12) return ack(denied)
+      const room = await authorized(data.roomId)
+      const eligible = () => {
+        const b = bound(data.roomId, uid)
+        return b?.socketId === socket.id && b.session === data.session
+      }
+      if (
+        !room ||
+        !eligible() ||
+        !room.participants.some(
+          (p) => p.online && p.userId !== uid && bound(data.roomId, p.userId),
+        )
+      )
         return ack(denied)
-      const b = bound(data.roomId, uid)
-      if (b?.socketId !== socket.id || b.session !== data.session)
-        return ack(denied)
-      ack({ ok: true, value: config(uid) })
+      try {
+        const value = await config(uid)
+        // The requester may leave or reconnect during the provider round trip.
+        if (!eligible()) return ack(denied)
+        ack({ ok: true, value })
+      } catch {
+        // Never log the request, response, or credential values.
+        console.warn('Transfer ICE configuration unavailable')
+        ack(denied)
+      }
     })
     // Serialize deliveries, including ICE bursts. A new snapshot is required for
     // each batch. Bound in-flight work independently of the minute window.

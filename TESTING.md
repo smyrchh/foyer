@@ -96,7 +96,13 @@ E2E_TRANSFER_MIB=256 npm run test:e2e -- transfers.spec.ts -g 'large MP4' --trac
 E2E_TRANSFER_MIB=2048 npm run test:e2e -- transfers.spec.ts -g 'large MP4' --trace off
 ```
 
-The default direct suite uses a test STUN responder on loopback. To force relay, set E2E_TURN_URLS to an approved test TURN service, provide E2E_TURN_SECRET via a private environment variable and set E2E_TURN_RELAY_ONLY=true. The smoke test checks the selected candidate type. Do not commit credentials or share traces. E2E_STUN_URLS overrides the test STUN responder. For a controlled window comparison set VITE_TRANSFER_WINDOW=1 and repeat the same size with the default window of three. The current test closes the receiver channel after at least half the file has committed for sizes above 512 MiB. Shorter benchmarks force an early interruption. Keep network, fixture size, profile mode and tracing consistent.
+The default direct suite uses a test STUN responder on loopback. `E2E_STUN_URLS` overrides it. To test a real relay, supply either `E2E_TURN_KEY_ID` and `E2E_TURN_KEY_API_TOKEN` for Cloudflare or `E2E_TURN_URLS` and `E2E_TURN_SECRET` for coturn through a private test environment. Do not commit credentials or share traces. Relay traffic can incur charges.
+
+```sh
+E2E_TURN_RELAY_ONLY=true npm run test:e2e -- e2e/transfers.spec.ts -g 'private video request' --trace off
+```
+
+The smoke test checks the selected candidate type, compares the exported bytes and starts playback. For a controlled window comparison set VITE_TRANSFER_WINDOW=1 and repeat the same size with the default window of three. The current test closes the receiver channel after at least half the file has committed for sizes above 512 MiB. Shorter benchmarks force an early interruption. Keep network, fixture size, profile mode and tracing consistent.
 
 The test probe observes actual channel opens and closes, counts application payload bytes and records offsets below the last acknowledged boundary. It forces a real channel close, then requires a new channel and new verified progress. Ordinary offline emulation alone is insufficient. A separate test kills the local Socket.IO process and expects an existing channel to survive the short outage. Byte comparisons use an exported original and an independent Node digest for larger files. The large MP4 is a playable synthetic six-minute fixture padded with a deterministic free box. It exercises large byte offsets and sustained delivery without representing the decode load of a high-bitrate feature film.
 
