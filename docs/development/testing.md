@@ -1,6 +1,6 @@
 # What each check proves
 
-Run from the root after [setup](setup.md). Stop any fixture stack first. Use a clean shell without `E2E_` or `AFTERHOURS_CAPTURE` overrides for the default suite.
+Run from the root after [setup](setup.md). Stop any fixture stack first. Use a clean shell without `E2E_` or `FOYER_CAPTURE` overrides for the default suite.
 
 ```sh
 npx playwright install chromium

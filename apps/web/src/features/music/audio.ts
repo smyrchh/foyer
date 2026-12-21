@@ -1,4 +1,4 @@
-import type { AudioTrack } from '@afterhours/contracts'
+import type { AudioTrack } from '@foyer/contracts'
 import { fingerprintFile } from '../playback/media'
 
 export const audioAccept = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac'

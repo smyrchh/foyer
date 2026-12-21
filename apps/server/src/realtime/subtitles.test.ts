@@ -5,7 +5,7 @@ import {
   io as connectClient,
   type Socket as ClientSocket,
 } from 'socket.io-client'
-import type { RoomSnapshot } from '@afterhours/contracts'
+import type { RoomSnapshot } from '@foyer/contracts'
 import { registerSubtitleEvents } from './subtitles.js'
 import { SubtitleStateStore } from '../services/subtitle-state.js'
 

@@ -8,7 +8,7 @@ import type {
   PlaybackState,
   RoomMediaMetadata,
   RoomSnapshot,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 type RoomPlayback = {
   blockers?: Map<string, number>

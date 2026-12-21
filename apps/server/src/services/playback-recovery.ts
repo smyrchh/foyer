@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { localMediaSchema, subtitleMetadataSchema } from '@afterhours/contracts'
+import { localMediaSchema, subtitleMetadataSchema } from '@foyer/contracts'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { PlaybackStateStore } from './playback-state.js'
 import type { SubtitleStateStore } from './subtitle-state.js'
@@ -107,7 +107,7 @@ export class PlaybackRecovery {
       return
     const { revision, updatedAt, positionSeconds, isPlaying } =
       this.video.playback(roomId)
-    console.debug('afterhours.persistence', {
+    console.debug('foyer.persistence', {
       operation,
       serverTime: Date.now(),
       version: this.video.version(roomId),

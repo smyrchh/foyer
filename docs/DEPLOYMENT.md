@@ -42,12 +42,19 @@ CI, Pages builds, and Render.
 | Type checks               | `npm run typecheck`                            |
 | Lint                      | `npm run lint`                                 |
 | Tests                     | `npm run test`                                 |
-| Render start command      | `npm run start --workspace @afterhours/server` |
+| Render start command      | `npm run start --workspace apps/server` |
 
-Each app build builds `@afterhours/contracts` first. The backend's production
+Each app build builds `@foyer/contracts` first. The backend's production
 start runs compiled JavaScript from `apps/server/dist`; it does not require
 `tsx`, an `.env` file, or any other development-only runtime tool. Development
 commands can still read workspace `.env` files.
+
+Foyer keeps the existing GitHub and Pages addresses. The current Render service
+still starts by the legacy npm name `@afterhours/server`. Use the workspace path
+`apps/server` for new deployments. Keep the Pages origin stable so existing
+anonymous sessions, saved preferences and local downloads remain available.
+The original local Supabase project ID, browser storage keys and v1 data channel
+label remain compatible with earlier installations.
 
 ## Cloudflare Pages
 
@@ -95,7 +102,7 @@ settings before confirming. Its configuration is:
 | Runtime        | Node.js (`22.23.4` via `.node-version`)        |
 | Plan           | Free, as requested                             |
 | Build command  | `npm ci --include=dev && npm run build:server` |
-| Start command  | `npm run start --workspace @afterhours/server` |
+| Start command  | `npm run start --workspace apps/server` |
 | Health check   | `/health`                                      |
 | Branch         | `main`                                         |
 

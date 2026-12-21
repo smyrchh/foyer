@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { RoomSocket } from '../../lib/room-socket'
 import SubtitleControls from './SubtitleControls'
-import type { SubtitleState } from '@afterhours/contracts'
+import type { SubtitleState } from '@foyer/contracts'
 
 vi.mock('./subtitles', () => ({
   clampSubtitleOffset: (value: number) => Math.round(value * 4) / 4,

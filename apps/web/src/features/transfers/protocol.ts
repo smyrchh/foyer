@@ -1,4 +1,4 @@
-import { transferVersion, maxFileBytes } from '@afterhours/contracts'
+import { transferVersion, maxFileBytes } from '@foyer/contracts'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 
 const kinds = [

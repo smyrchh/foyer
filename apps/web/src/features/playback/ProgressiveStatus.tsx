@@ -1,4 +1,4 @@
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlaybackState } from '@foyer/contracts'
 import { expectedPosition } from './synchronization'
 import { useEffect, useState, type RefObject } from 'react'
 import type { Task } from '../transfers/task'

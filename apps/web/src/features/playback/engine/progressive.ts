@@ -1,4 +1,4 @@
-import type { RoomMediaMetadata } from '@afterhours/contracts'
+import type { RoomMediaMetadata } from '@foyer/contracts'
 import type { Task } from '../../transfers/task'
 import { holdFile, storedFile } from '../../transfers/manifest'
 import { fingerprintSamples } from '../media'

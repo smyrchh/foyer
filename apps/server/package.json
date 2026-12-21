@@ -4,15 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run build --workspace @afterhours/contracts && npm run dev:raw",
-    "build": "npm run build --workspace @afterhours/contracts && tsc -p tsconfig.json",
+    "dev": "npm run build --workspace @foyer/contracts && npm run dev:raw",
+    "build": "npm run build --workspace @foyer/contracts && tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "npm run build --workspace @afterhours/contracts && tsc --noEmit -p tsconfig.json",
+    "typecheck": "npm run build --workspace @foyer/contracts && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "dev:raw": "node --env-file=.env --import tsx src/index.ts"
   },
   "dependencies": {
-    "@afterhours/contracts": "*",
+    "@foyer/contracts": "*",
     "@supabase/supabase-js": "^2.120.0",
     "express": "^4.21.2",
     "socket.io": "^4.8.1",

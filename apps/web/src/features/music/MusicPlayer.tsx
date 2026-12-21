@@ -13,8 +13,8 @@ import {
   SkipForward,
   X,
 } from 'lucide-react'
-import {can} from '@afterhours/contracts'
-import type { MusicState, RoomSnapshot } from '@afterhours/contracts'
+import {can} from '@foyer/contracts'
+import type { MusicState, RoomSnapshot } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import {
   MediaTimeline,
@@ -497,7 +497,7 @@ export default function MusicPlayer({
                     <div className="artwork-fallback" aria-hidden="true">
                       <Disc3 strokeWidth={0.9} />
                       <span>
-                        {track ? track.album || track.title : 'Afterhours'}
+                        {track ? track.album || track.title : 'Foyer'}
                       </span>
                     </div>
                   )}

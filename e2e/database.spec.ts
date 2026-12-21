@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { RoomSnapshot } from '@afterhours/contracts'
+import type { RoomSnapshot } from '@foyer/contracts'
 
 test('durable snapshots reject concurrent and stale saves and expired rooms', async () => {
   const options = { auth: { persistSession: false, autoRefreshToken: false } }

@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 // Isolated PostgreSQL only. Ignore application credentials and PG service files.
-const dir = mkdtempSync('/tmp/afterhours-db-')
+const dir = mkdtempSync('/tmp/foyer-db-')
 const data = join(dir, 'cluster')
 const run = (cmd, ...args) =>
   execFileSync(cmd, args, {

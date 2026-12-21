@@ -1,4 +1,4 @@
-# Inside Afterhours
+# Inside Foyer
 
 [Watch two browsers](demo.md) · [Get a local room](development/setup.md) · [Run the checks](development/testing.md) · [Diagnose a problem](troubleshooting/common-issues.md)
 

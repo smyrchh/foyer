@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PlaybackOperationError, PlaybackStateStore } from './playback-state.js'
-import type { LocalMediaMetadata, RoomSnapshot } from '@afterhours/contracts'
+import type { LocalMediaMetadata, RoomSnapshot } from '@foyer/contracts'
 
 const room: RoomSnapshot = {
   roomId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8',

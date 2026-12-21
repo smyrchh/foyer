@@ -33,7 +33,7 @@ import { fileOfferSchema } from './transfers.js'
 export * from './rooms.js'
 export const roomCreateSchema = z.object({
   username: usernameSchema,
-  name: nameSchema.optional(),
+  name: nameSchema.default('Foyer'),
   persistent: z.boolean().optional(),
   grants: grantsSchema.optional(),
 })
@@ -127,7 +127,7 @@ export const subtitleReadySchema = z
     status: z.enum(['checking', 'ready', 'mismatch', 'skipped', 'unsupported']),
   })
   .strict()
-export type RoomCreateInput = z.infer<typeof roomCreateSchema>
+export type RoomCreateInput = z.input<typeof roomCreateSchema>
 export type RoomJoinInput = z.infer<typeof roomJoinSchema>
 export type LocalMediaMetadata = z.infer<typeof localMediaSchema>
 export type MediaParticipantStatus = z.infer<typeof mediaReadySchema>['status']

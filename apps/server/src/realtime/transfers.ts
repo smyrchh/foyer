@@ -10,7 +10,7 @@ import {
   type RoomSnapshot,
   type ClientToServerEvents,
   type ServerToClientEvents,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 type Events = Server<ClientToServerEvents, ServerToClientEvents>
 type Binding = {

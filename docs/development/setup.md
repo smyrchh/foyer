@@ -3,8 +3,8 @@
 Use Node **22.23.4** from [.node-version](../../.node-version), npm 10 or 11 and a POSIX shell. The workspace accepts Node 22.23.4 up to but excluding 23. On Windows use WSL for shell commands. Install once at the repository root.
 
 ```sh
-git clone https://github.com/smyrchh/afterhours.git
-cd afterhours
+git clone https://github.com/smyrchh/afterhours.git foyer
+cd foyer
 npm ci
 npm run dev:fixture
 ```
@@ -45,4 +45,4 @@ npm run dev
 npm run db:local:stop
 ```
 
-Open http://localhost:5173. Rebuild shared contracts after changes with `npm run build --workspace @afterhours/contracts`. Use `npm run build:check` to validate with dummy HTTPS values. Use `npm run build` with real public HTTPS build inputs for deployment. See [testing](testing.md) and [deployment](../deployment/overview.md).
+Open http://localhost:5173. Rebuild shared contracts after changes with `npm run build --workspace @foyer/contracts`. Use `npm run build:check` to validate with dummy HTTPS values. Use `npm run build` with real public HTTPS build inputs for deployment. See [testing](testing.md) and [deployment](../deployment/overview.md).

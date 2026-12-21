@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { can, type RoomSnapshot } from '@afterhours/contracts'
+import { can, type RoomSnapshot } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import type { Asset } from './catalog'
 import { TransferManager } from './manager'

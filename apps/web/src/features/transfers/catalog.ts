@@ -1,4 +1,4 @@
-import type { MediaRef } from '@afterhours/contracts'
+import type { MediaRef } from '@foyer/contracts'
 import type { Signaling } from './signaling'
 
 export type Asset = MediaRef & {

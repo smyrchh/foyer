@@ -1,4 +1,4 @@
-import { roomIdSchema } from '@afterhours/contracts'
+import { roomIdSchema } from '@foyer/contracts'
 
 // Encode all 128 UUID bits. Truncating a private invitation would lose entropy.
 export function shortInvite(id: string) {

@@ -1,8 +1,8 @@
-# AFTERHOURS — ENGINEERING GUIDELINES
+# FOYER — ENGINEERING GUIDELINES
 
 > Build deliberately. Keep it simple. Verify everything. Ship reliable software.
 
-**Project:** Afterhours  
+**Project:** Foyer
 **Document:** GUIDELINES.md  
 **Purpose:** Permanent engineering instructions for AI coding agents and human contributors.
 
@@ -10,7 +10,7 @@
 
 # 0. THE PROJECT
 
-Afterhours is a private, lightweight watch-party application for small groups of friends.
+Foyer is a private, lightweight watch-party application for small groups of friends.
 
 Its purpose is to let 2–3 people watch videos together remotely, regardless of their physical location.
 
@@ -18,7 +18,7 @@ Its purpose is to let 2–3 people watch videos together remotely, regardless of
 
 A user should be able to:
 
-1. Open Afterhours.
+1. Open Foyer.
 2. Enter a username without creating an account manually.
 3. Create a private room.
 4. Share an invitation link.
@@ -312,7 +312,7 @@ Only introduce structure when actual implementation requires it.
 
 # 4. MODULARITY AND EXTENSIBILITY
 
-Afterhours must be easy to modify.
+Foyer must be easy to modify.
 
 The goal is to add or remove features without rewriting unrelated functionality.
 
@@ -436,7 +436,7 @@ If the room becomes empty, close or expire it according to the room lifecycle po
 
 # 6. PLAYBACK AND SYNCHRONIZATION
 
-Playback synchronization is one of the most important technical systems in Afterhours.
+Playback synchronization is one of the most important technical systems in Foyer.
 
 Correctness takes priority over visual complexity.
 
@@ -1018,7 +1018,7 @@ It is to produce the smallest, clearest and most reliable implementation that de
 
 # FINAL INSTRUCTION
 
-When working on Afterhours:
+When working on Foyer:
 
 **Understand first. Plan briefly. Build incrementally. Keep changes surgical. Verify the result. Document what matters.**
 

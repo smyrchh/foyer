@@ -11,7 +11,7 @@ import {
   type FeatureAck,
   type MusicAction,
   type Right,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { Server } from 'socket.io'
 import { musicStore } from '../services/music-state.js'
 

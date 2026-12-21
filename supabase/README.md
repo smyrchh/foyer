@@ -1,4 +1,4 @@
-# Local Supabase for Afterhours
+# Local Supabase for Foyer
 
 This is a separate PostgreSQL/Auth instance in Docker. No hosted project linking or production credentials are needed. Use Node 22.23.4 and keep Docker Desktop running.
 

@@ -1,7 +1,7 @@
 import type {
   LocalMediaMetadata,
   RoomMediaMetadata,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 const CHUNK_BYTES = 64 * 1024
 

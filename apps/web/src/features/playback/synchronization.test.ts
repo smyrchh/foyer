@@ -9,7 +9,7 @@ import {
   expectedPosition,
   isNewerRevision,
 } from './synchronization'
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlaybackState } from '@foyer/contracts'
 
 const state: PlaybackState = {
   roomId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8',

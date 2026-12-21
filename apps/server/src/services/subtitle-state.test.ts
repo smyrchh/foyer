@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SubtitleStateStore } from './subtitle-state.js'
-import type { RoomSnapshot } from '@afterhours/contracts'
+import type { RoomSnapshot } from '@foyer/contracts'
 
 const room: RoomSnapshot = {
   roomId: '11111111-1111-4111-8111-111111111111',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RoomMediaMetadata } from '@afterhours/contracts'
+import type { RoomMediaMetadata } from '@foyer/contracts'
 import { fingerprintFile, mediaMatches, mismatchReason, supportedVideoMime } from './media'
 
 const host: RoomMediaMetadata = {

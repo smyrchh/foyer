@@ -6,7 +6,7 @@ import {
   type SignalBody,
   type MediaRef,
   type FileOffer,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { checkSupport, Disk } from './disk'
 import {
@@ -40,6 +40,7 @@ type Action =
   | 'finished'
   | 'unavailable'
 const uuid = () => crypto.randomUUID()
+class TransferTabBusy extends Error {}
 
 export class TransferManager {
   private hashing = new WeakMap<
@@ -229,8 +230,8 @@ export class TransferManager {
         async (lock) => {
           if (!this.running) return
           if (!lock)
-            throw new Error(
-              'Use the other Afterhours tab for transfers or close it and reload.',
+            throw new TransferTabBusy(
+              'Use the other Foyer tab for transfers or close it and reload.',
             )
           const saved = await restore(this.self, this.room.roomId)
           if (!this.running) return
@@ -293,7 +294,7 @@ export class TransferManager {
       )
     } catch (e) {
       this.issue =
-        e instanceof Error && e.message.includes('other Afterhours')
+        e instanceof TransferTabBusy
           ? e.message
           : 'Transfers require HTTPS, WebRTC, workers, IndexedDB and writable private browser storage. Check site permissions or try a different browser.'
       this.changed()

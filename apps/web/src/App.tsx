@@ -9,7 +9,7 @@ import {
   useNavigate,
   useMatch,
 } from 'react-router-dom'
-import { can, roomIdSchema, type RoomSnapshot } from '@afterhours/contracts'
+import { can, roomIdSchema, type RoomSnapshot } from '@foyer/contracts'
 import {
   useIdentity,
   useEntryConnection,
@@ -45,7 +45,7 @@ function InvalidInvite() {
         <p role="alert">
           Invalid invitation link. Ask for a fresh link or enter the room ID.
         </p>
-        <Link to="/">Back to Afterhours</Link>
+        <Link to="/">Back to Foyer</Link>
       </div>
     </main>
   )
@@ -299,7 +299,7 @@ function SessionRoutes() {
                   >
                     {!activeRoom && (
                       <>
-                        <Link to="/" aria-label="Afterhours home">
+                        <Link to="/" aria-label="Foyer home">
                           <Wordmark />
                         </Link>
                         <h1>Join the room</h1>
@@ -420,7 +420,7 @@ function SessionRoutes() {
                   </section>
                   <footer className="room-foot">
                     <Link to="/" className="back-link">
-                      ← Back to Afterhours
+                      ← Back to Foyer
                     </Link>
                     <div ref={setCatToggleSlot} className="cat-toggle-slot" />
                   </footer>

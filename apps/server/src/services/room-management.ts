@@ -3,7 +3,7 @@ import {
   type RoomCreateInput,
   roomSnapshotSchema,
   type RoomSnapshot,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import { supabaseAdmin } from './supabase.js'
 
 async function call(

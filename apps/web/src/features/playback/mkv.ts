@@ -131,7 +131,7 @@ export async function prepareMkv(
         'Not enough browser storage to remux this MKV. Free local space or convert it outside the browser.',
       )
     const directory = await navigator.storage.getDirectory()
-    const name = `afterhours-remux-${crypto.randomUUID()}`
+    const name = `foyer-remux-${crypto.randomUUID()}`
     const lifetime = new AbortController()
     if (navigator.locks)
       await new Promise<void>((resolve, reject) => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlaybackState } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { bufferedEnd } from './engine/stream'
 import { thresholds } from './engine/admission'

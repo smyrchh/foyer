@@ -49,6 +49,10 @@ test('capture two disposable sessions', async ({ browser }, info) => {
       }),
     )
     await a.goto('/')
+    await expect(a).toHaveTitle('Foyer — Watch and listen together')
+    await expect(a.getByRole('link', { name: 'Foyer home' })).toHaveText(
+      'foyer',
+    )
     await expect(action(a, 'Create room')).toBeVisible()
     await a.waitForTimeout(550)
     console.log(
@@ -67,6 +71,12 @@ test('capture two disposable sessions', async ({ browser }, info) => {
     await snap(a, 'landing')
     await a.setViewportSize({ width: 1280, height: 640 })
     await snap(a, 'social')
+    await a.setViewportSize({ width: 1200, height: 630 })
+    await a.screenshot({
+      path: resolve('apps/web/public/share.jpg'),
+      quality: 85,
+      animations: 'disabled',
+    })
     await a.setViewportSize(desktop)
     await a.getByLabel('Your name').fill('Rin')
     await expect(action(a, 'Create room')).toBeEnabled()

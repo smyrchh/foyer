@@ -89,14 +89,14 @@ registerSubtitleEvents(
   recovery,
 )
 server.listen(env.port, env.host, () =>
-  console.log(`Afterhours server listening on ${env.host}:${env.port}`),
+  console.log(`Foyer server listening on ${env.host}:${env.port}`),
 )
 
 let shuttingDown = false
 function shutdown(signal: NodeJS.Signals) {
   if (shuttingDown) return
   shuttingDown = true
-  console.info(`Received ${signal}; closing Afterhours server`)
+  console.info(`Received ${signal}; closing Foyer server`)
 
   const forceExit = setTimeout(() => {
     console.error('Graceful shutdown timed out')
@@ -116,7 +116,7 @@ process.on('SIGINT', shutdown)
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE') {
     console.error(
-      `Port ${env.port} is already in use. Stop the existing Afterhours server or set PORT to a free port.`,
+      `Port ${env.port} is already in use. Stop the existing Foyer server or set PORT to a free port.`,
     )
     process.exitCode = 1
     return

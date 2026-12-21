@@ -1,4 +1,4 @@
-import { can } from '@afterhours/contracts'
+import { can } from '@foyer/contracts'
 import { useEffect, useState, useRef, useLayoutEffect } from 'react'
 import { ArrowRightLeft, FilePlus2, X } from 'lucide-react'
 import { KeycapButton } from '../../components/ui/KeycapButton'

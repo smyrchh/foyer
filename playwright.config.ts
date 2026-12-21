@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 // Only explicitly supplied E2E credentials are accepted. Never load application .env files.
-const capture = process.env.AFTERHOURS_CAPTURE === '1'
+const capture = process.env.FOYER_CAPTURE === '1'
 const live = process.env.E2E_SUPABASE_URL
 if (
   capture &&
@@ -85,7 +85,7 @@ export default defineConfig({
     },
     {
       command:
-        'npm exec --workspace @afterhours/web -- vite --host 127.0.0.1 --port 4173 --strictPort --mode e2e',
+        'npm exec --workspace @foyer/web -- vite --host 127.0.0.1 --port 4173 --strictPort --mode e2e',
       url: 'http://127.0.0.1:4173',
       reuseExistingServer: false,
       env: {

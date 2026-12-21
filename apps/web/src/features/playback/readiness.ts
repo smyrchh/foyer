@@ -1,4 +1,4 @@
-import type { MediaParticipantStatus } from '@afterhours/contracts'
+import type { MediaParticipantStatus } from '@foyer/contracts'
 export type LocalStatus =
   'waiting' | 'checking' | 'ready' | 'mismatch' | 'unsupported'
 export function mediaStatusText(status: MediaParticipantStatus | LocalStatus) {

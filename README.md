@@ -2,11 +2,11 @@
 
 <img src="apps/web/public/moon.svg" width="52" alt="">
 
-# afterhours
+# foyer
 
 **Watch a local film or listen to music together, in rooms of up to three.**
 
-[Open Afterhours](https://afterhours-4uv.pages.dev/) · [Watch the MP4](docs/assets/together.mp4) · [Take the tour](docs/demo.md) · [Engineering notes](docs/README.md)
+[Open Foyer](https://afterhours-4uv.pages.dev/) · [Watch the MP4](docs/assets/together.mp4) · [Take the tour](docs/demo.md) · [Engineering notes](docs/README.md)
 
 [![GitHub Actions CI workflow](docs/assets/ci.svg)](.github/workflows/ci.yml)
 
@@ -34,8 +34,8 @@ The public preview uses one local timeline. The recording above uses two isolate
 Use Node **22.23.4** and npm **10 or 11** in a POSIX shell.
 
 ```sh
-git clone https://github.com/smyrchh/afterhours.git
-cd afterhours
+git clone https://github.com/smyrchh/afterhours.git foyer
+cd foyer
 npm ci
 npm run dev:fixture
 ```

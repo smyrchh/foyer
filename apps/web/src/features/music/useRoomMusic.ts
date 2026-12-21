@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MusicAction, MusicState } from '@afterhours/contracts'
+import type { MusicAction, MusicState } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { estimateServerOffset } from '../playback/synchronization'
 

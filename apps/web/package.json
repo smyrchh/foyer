@@ -1,17 +1,17 @@
 {
-  "name": "@afterhours/web",
+  "name": "@foyer/web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run build --workspace @afterhours/contracts && npm run dev:raw",
-    "build": "npm run build --workspace @afterhours/contracts && tsc -b && vite build",
-    "typecheck": "npm run build --workspace @afterhours/contracts && tsc -b --pretty",
+    "dev": "npm run build --workspace @foyer/contracts && npm run dev:raw",
+    "build": "npm run build --workspace @foyer/contracts && tsc -b && vite build",
+    "typecheck": "npm run build --workspace @foyer/contracts && tsc -b --pretty",
     "test": "vitest run",
     "dev:raw": "vite --host 0.0.0.0"
   },
   "dependencies": {
-    "@afterhours/contracts": "*",
+    "@foyer/contracts": "*",
     "@mediabunny/ac3": "1.66.7",
     "@noble/hashes": "1.8.2",
     "@supabase/supabase-js": "^2.120.0",

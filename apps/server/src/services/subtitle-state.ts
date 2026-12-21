@@ -4,7 +4,7 @@ import type {
   SubtitleMetadata,
   SubtitleState,
   SubtitleStatus,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 type StoredSubtitleState = {
   mediaId: string | null

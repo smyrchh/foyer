@@ -5,7 +5,7 @@ import {
   type SignalBody,
   type TransferPeer,
   type IceConfig,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 
 type Events = {

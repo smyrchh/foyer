@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { MusicStore } from './music-state.js'
-import type { MusicAction } from '@afterhours/contracts'
+import type { MusicAction } from '@foyer/contracts'
 
 describe('shared music transport', () => {
   it('serializes peer edits and advances a completed track only once', () => {

@@ -4,7 +4,7 @@ import type {
   PlaybackSyncResponse,
   RoomSnapshot,
   PlaybackState,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import LocalPlaybackRoom from './LocalPlaybackRoom'
 

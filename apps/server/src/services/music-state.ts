@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import type { MusicCommand, MusicState } from '@afterhours/contracts'
+import type { MusicCommand, MusicState } from '@foyer/contracts'
 import { serverSessionId } from './server-session.js'
 
 export class MusicStore {

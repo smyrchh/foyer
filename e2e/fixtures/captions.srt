@@ -1,7 +1,7 @@
 1
 00:00:00,000 --> 00:00:14,000
-Afterhours browser test: first cue
+Foyer browser test: first cue
 
 2
 00:00:14,000 --> 00:00:29,000
-Afterhours browser test: second cue
+Foyer browser test: second cue

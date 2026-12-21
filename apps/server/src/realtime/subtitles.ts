@@ -1,4 +1,4 @@
-import { can } from '@afterhours/contracts'
+import { can } from '@foyer/contracts'
 import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
   ClientToServerEvents,
@@ -6,11 +6,11 @@ import type {
   RoomSnapshot,
   ServerToClientEvents,
   SubtitleState,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import {
   subtitleReadySchema,
   subtitleSelectSchema,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { Server, Socket } from 'socket.io'
 import {
   subtitleStateStore,

@@ -1,4 +1,4 @@
-# Afterhours Architecture
+# Foyer Architecture
 
 Start with the [system diagram](docs/architecture/overview.md) or the [engineering index](docs/README.md). This reference covers the live state model and socket contracts.
 

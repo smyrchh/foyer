@@ -20,7 +20,7 @@ const links = [
 
 const questions = [
   [
-    'What is Afterhours?',
+    'What is Foyer?',
     'A private room for watching or listening together. Choose who can play, pause or skip ahead for everyone.',
   ],
   [
@@ -37,7 +37,7 @@ const questions = [
   ],
   [
     'Are my videos uploaded anywhere?',
-    'Afterhours never uploads videos to an application server. If you choose to share one, WebRTC sends the file to the participant who accepts it. A relay may carry the encrypted data.',
+    'Foyer never uploads videos to an application server. If you choose to share one, WebRTC sends the file to the participant who accepts it. A relay may carry the encrypted data.',
   ],
   [
     'Which video and audio formats work?',
@@ -53,11 +53,11 @@ const questions = [
   ],
   [
     'What happens if someone disconnects?',
-    'Afterhours tries to reconnect. Persistent rooms save the queue and pause when everyone leaves. After a refresh, reselect your files or use a verified copy from Device library.',
+    'Foyer tries to reconnect. Persistent rooms save the queue and pause when everyone leaves. After a refresh, reselect your files or use a verified copy from Device library.',
   ],
   [
     'Can we watch Netflix or YouTube?',
-    'No. Afterhours plays local files. It can’t open streaming links or share a subscription.',
+    'No. Foyer plays local files. It can’t open streaming links or share a subscription.',
   ],
 ]
 
@@ -102,10 +102,10 @@ function Questions() {
       <div id="about">
         <h2>You choose what to share.</h2>
         <p>
-          Your browser plays the video, music and subtitles locally. Afterhours
-          uses an internet connection to share playback timing, display names
-          and file details, including a fingerprint to check for a match.
-          Sending a file requires a separate offer and acceptance.
+          Your browser plays the video, music and subtitles locally. Foyer uses
+          an internet connection to share playback timing, display names and
+          file details, including a fingerprint to check for a match. Sending a
+          file requires a separate offer and acceptance.
         </p>
         <a
           className="section-link"
@@ -142,7 +142,7 @@ export default function PublicLanding({
       <header className="public-width public-header">
         <PillNav
           logo={<Wordmark />}
-          logoAlt="Afterhours home"
+          logoAlt="Foyer home"
           items={links}
           action={<EntryLink />}
         />
@@ -154,7 +154,7 @@ export default function PublicLanding({
         >
           <div className="entry-copy">
             <h1>
-              <span className="sr-only">Afterhours. </span>Watch or listen{' '}
+              <span className="sr-only">Foyer. </span>Watch or listen{' '}
               <em>together.</em>
             </h1>
             <p>

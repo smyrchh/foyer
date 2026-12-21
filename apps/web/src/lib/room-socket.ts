@@ -2,7 +2,7 @@ import { io, type Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 export type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 export function connectRoomSocket(token: string): RoomSocket {

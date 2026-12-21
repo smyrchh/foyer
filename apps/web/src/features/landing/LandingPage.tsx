@@ -8,7 +8,7 @@ import {
   type Profile,
   roomIdSchema,
   type RoomSnapshot,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import {
   rememberRoom,
@@ -280,7 +280,7 @@ export default function LandingPage({
             <label>
               Room name
               <input
-                placeholder="Afterhours"
+                placeholder="Foyer"
                 value={name}
                 maxLength={60}
                 onChange={(e) => rename(e.target.value)}

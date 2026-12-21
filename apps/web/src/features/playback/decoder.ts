@@ -1,4 +1,4 @@
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlaybackState } from '@foyer/contracts'
 
 type Decoder = Pick<HTMLVideoElement, 'seeking' | 'readyState' | 'error' | 'paused' | 'ended'>
 
@@ -22,7 +22,7 @@ export function tracePlayback(
 ) {
   if (!import.meta.env.DEV || localStorage.getItem('afterhours.debugPlayback') !== '1') return
   const ranges = (list: TimeRanges) => Array.from({length: Math.min(list.length, 4)}, (_,i)=>[list.start(i),list.end(i)])
-  console.debug('afterhours.playback', {
+  console.debug('foyer.playback', {
     event, origin, connected, localTime: Date.now(), revision: state?.revision,
     serverAnchor: state?.updatedAt, desiredPlaying: state?.isPlaying, expected,
     position: video?.currentTime, duration: video?.duration, paused: video?.paused,

@@ -7,7 +7,7 @@ import {
   type RoomSnapshot,
   type MusicState,
   type PlaybackState,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 const app = express()
 app.use(express.json({ limit: '1mb' }))
@@ -118,7 +118,7 @@ app.post('/rest/v1/rpc/:operation', (req, res) => {
   if (operation === 'create_room') {
     const room: RoomSnapshot = {
       roomId: randomUUID(),
-      name: q.name ?? 'Afterhours',
+      name: q.name ?? 'Foyer',
       grants: q.grants ?? legacy,
       version: 0,
       policy: 'together',

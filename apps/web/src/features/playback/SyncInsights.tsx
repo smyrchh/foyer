@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
-import type { PlaybackState } from '@afterhours/contracts'
+import type { PlaybackState } from '@foyer/contracts'
 import { Panel } from '../../components/ui/Commands'
 import { timeLabel } from '../../components/media/Controls'
 import { expectedPosition } from './synchronization'

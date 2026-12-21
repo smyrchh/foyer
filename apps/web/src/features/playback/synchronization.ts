@@ -1,5 +1,5 @@
 import type { PlayerStatus } from './decoder'
-import type { PlaybackState, PlaybackSyncResponse } from '@afterhours/contracts'
+import type { PlaybackState, PlaybackSyncResponse } from '@foyer/contracts'
 
 export type DriftCorrection =
   | { kind: 'none'; playbackRate: 1 }

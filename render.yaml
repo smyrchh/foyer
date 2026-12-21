@@ -1,12 +1,12 @@
 services:
   - type: web
-    name: afterhours-server
+    name: foyer-server
     runtime: node
     plan: free
     branch: main
     rootDir: .
     buildCommand: npm ci --include=dev && npm run build:server
-    startCommand: npm run start --workspace @afterhours/server
+    startCommand: npm run start --workspace apps/server
     healthCheckPath: /health
     maxShutdownDelaySeconds: 30
     envVars:

@@ -3,6 +3,7 @@ import {
   localMediaSchema,
   mediaReadySchema,
   playbackCommandSchema,
+  roomCreateSchema,
   roomIdSchema,
   subtitleReadySchema,
   subtitleSelectSchema,
@@ -10,6 +11,14 @@ import {
 } from './index.js'
 
 describe('shared validation primitives', () => {
+  it('names new rooms without replacing an explicit room name', () => {
+    const input = { username: 'Kai' }
+    expect(roomCreateSchema.parse(input).name).toBe('Foyer')
+    expect(
+      roomCreateSchema.parse({ ...input, name: ' Movie night ' }).name,
+    ).toBe('Movie night')
+  })
+
   it('accepts UUID room identifiers and rejects other strings', () => {
     expect(
       roomIdSchema.safeParse('6ba7b810-9dad-11d1-80b4-00c04fd430c8').success,

@@ -16,6 +16,8 @@ Rin and Kai use independent Chromium storage contexts. The left browser selects 
 
 ## Reproduce
 
+This also refreshes the [1200 × 630 link preview](../apps/web/public/share.jpg) from the live local landing page.
+
 ```sh
 npm ci
 npx playwright install chromium

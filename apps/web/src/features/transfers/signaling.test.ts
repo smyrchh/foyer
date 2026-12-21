@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { FeatureAck, LeaseGrant } from '@afterhours/contracts'
+import type { FeatureAck, LeaseGrant } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { Signaling } from './signaling'
 

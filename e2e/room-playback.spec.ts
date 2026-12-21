@@ -12,7 +12,7 @@ import type {
   FeatureAck,
   RoomAck,
   PlaybackSyncResponse,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 
 const videoFile = resolve('e2e/fixtures/sample.webm')
 const captionsFile = resolve('e2e/fixtures/captions.srt')
@@ -877,6 +877,10 @@ test('compact invitation joins and a returning viewer can rejoin, reselect and f
 }) => {
   const [host, viewer] = await participants()
   const url = await create(host)
+  await expect(host.getByRole('link', { name: 'Foyer home' })).toBeVisible()
+  await host.getByRole('button', { name: 'People in this room' }).click()
+  await expect(host.getByText('Foyer · Temporary room')).toBeVisible()
+  await host.keyboard.press('Escape')
   await host.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await host.getByRole('button', { name: 'Invite', exact: true }).click()
   await host.getByText('Copy room ID').click()
@@ -899,7 +903,7 @@ test('compact invitation joins and a returning viewer can rejoin, reselect and f
   await viewer.getByLabel('Choose your local copy').setInputFiles(videoFile)
   await ready(viewer)
   await expect.poll(() => position(viewer)).toBeCloseTo(13, 1)
-  await viewer.getByText('← Back to Afterhours').click()
+  await viewer.getByText('← Back to Foyer').click()
   await viewer.getByText('Forget room').click()
   await viewer.reload()
   await expect(viewer.getByText('Continue where you left off')).toHaveCount(0)
@@ -1441,7 +1445,7 @@ test('invalid invitations offer a return path and no history does not show a bro
     await expect(page.getByRole('alert')).toContainText(
       'Invalid invitation link',
     )
-    await page.getByRole('link', { name: 'Back to Afterhours' }).click()
+    await page.getByRole('link', { name: 'Back to Foyer' }).click()
     await expect(page.getByLabel('Your name')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Rejoin room' })).toHaveCount(
       0,

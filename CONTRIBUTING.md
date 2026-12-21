@@ -1,4 +1,4 @@
-# Contributing to Afterhours
+# Contributing to Foyer
 
 [Start a disposable room](docs/development/setup.md), then try both sides in separate browser profiles. Read [the engineering guidelines](GUIDELINES.md) and [system map](docs/architecture/overview.md) before changing a boundary.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { RoomAck, ClientToServerEvents } from '@afterhours/contracts'
+import type { RoomAck, ClientToServerEvents } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { isUnavailable } from '../../lib/invite'
 

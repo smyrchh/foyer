@@ -3,7 +3,7 @@ import {
   fileOfferSchema,
   sha256Schema,
   transferVersion,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import { directory } from './disk'
 import type { Checkpoint } from './integrity'
 import { limits } from './limits'

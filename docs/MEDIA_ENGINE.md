@@ -34,7 +34,7 @@ Only the original media descriptor, subtitle descriptor, readiness and room comm
 
 ## Engineering reference
 
-[WatchParty PR 1065](https://github.com/howardchung/watchparty/pull/1065) and the [conversion](https://github.com/howardchung/watchparty/blob/master/src/utils/clientTranscode.ts) and [track helpers](https://github.com/howardchung/watchparty/blob/master/src/utils/mediaTracks.ts) informed copy preference, on-demand AC-3, 48 kHz audio, buffering limits and seek generations. Afterhours uses one disposable conversion worker per unbuffered target, explicit write acknowledgements, and the room's original file identity. [Range sharing](https://github.com/howardchung/watchparty/blob/master/src/utils/p2pRangeShare.ts) uses peer requests and transport backpressure. Afterhours reads each participant's own local Blob directly.
+[WatchParty PR 1065](https://github.com/howardchung/watchparty/pull/1065) and the [conversion](https://github.com/howardchung/watchparty/blob/master/src/utils/clientTranscode.ts) and [track helpers](https://github.com/howardchung/watchparty/blob/master/src/utils/mediaTracks.ts) informed copy preference, on-demand AC-3, 48 kHz audio, buffering limits and seek generations. Foyer uses one disposable conversion worker per unbuffered target, explicit write acknowledgements, and the room's original file identity. [Range sharing](https://github.com/howardchung/watchparty/blob/master/src/utils/p2pRangeShare.ts) uses peer requests and transport backpressure. Foyer reads each participant's own local Blob directly.
 
 ## Verification
 

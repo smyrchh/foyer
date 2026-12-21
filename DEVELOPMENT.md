@@ -14,7 +14,7 @@ From the repository root, use `npm run dev` to start both applications,
 `npm run dev:web` or `npm run dev:server` to run either independently, and
 `npm run build`, `npm run build:web`, or `npm run build:server` for production
 builds. Also available: `npm run typecheck`, `npm run lint`, `npm run test`, and
-`npm run format`. Workspace builds compile `@afterhours/contracts` before
+`npm run format`. Workspace builds compile `@foyer/contracts` before
 consumers. The combined dev command compiles it once before starting both apps.
 
 The frontend runs on Vite port 5173 and connects to Socket.IO using
@@ -38,4 +38,4 @@ Use the repository Node version, run `npm ci` and start both apps as above with 
 
 The default app has no external ICE service. Configure STUN for tests across networks and optional TURN for restrictive NATs as described in [deployment](docs/DEPLOYMENT.md). Restart Node after changing those server settings. Web limits are build inputs. Keep TURN secrets out of web environment files. Use [the local test suite](TESTING.md) for a disposable loopback STUN setup.
 
-The web workspace declares the already locked @noble/hashes and Zod packages directly. Run `npm run build --workspace @afterhours/contracts` after changing shared signaling types. See [transfer internals](docs/TRANSFERS.md) before changing the protocol, storage version or verification ordering.
+The web workspace declares the already locked @noble/hashes and Zod packages directly. Run `npm run build --workspace @foyer/contracts` after changing shared signaling types. See [transfer internals](docs/TRANSFERS.md) before changing the protocol, storage version or verification ordering.

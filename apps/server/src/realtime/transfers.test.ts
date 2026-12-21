@@ -7,7 +7,7 @@ import type {
   RoomSnapshot,
   PrivateSignal,
   FeatureAck,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import { iceProvider, registerTransfers } from './transfers.js'
 
 it('issues time-limited relay credentials without exposing the permanent key', async () => {

@@ -9,7 +9,7 @@ import {
   type Right,
   type RoomSnapshot,
   type Settings,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import { Panel } from '../../components/ui/Commands'
 import type { RoomSocket } from '../../lib/room-socket'
 import { forgetRoom } from '../../lib/invite'
@@ -90,7 +90,7 @@ export function RoomSettings({
   self: string
   close: () => void
 }) {
-  const [name, rename] = useState(room.name ?? 'Afterhours')
+  const [name, rename] = useState(room.name ?? 'Foyer')
   const [grants, change] = useState(room.grants ?? legacy)
   const [policy, set] = useState(room.policy ?? 'together')
   const [message, notify] = useState('')

@@ -4,7 +4,7 @@ import type {
   RoomAck,
   RoomSnapshot,
   ServerToClientEvents,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import {
   roomCreateSchema,
   membersSchema,
@@ -14,7 +14,7 @@ import {
   roomJoinSchema,
   roomLeaveSchema,
   roomSyncSchema,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { Server, Socket } from 'socket.io'
 import {
   RoomServiceError,

@@ -5,7 +5,7 @@ import type {
   MediaState,
   SubtitleState,
   SubtitleStatus,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import { mediaStatusText, type LocalStatus } from './readiness'
 
 type Props = {

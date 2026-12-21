@@ -7,7 +7,7 @@ describe('room entry experience', () => {
     render(<App />)
     expect(
       await screen.findByRole('heading', {
-        name: /afterhours/i,
+        name: /foyer/i,
       }),
     ).toBeTruthy()
     expect(screen.getByLabelText(/your name/i)).toBeTruthy()

@@ -13,7 +13,7 @@ import type {
   SubtitleMetadata,
   SubtitleState,
   SubtitleStatus,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import {
   clampSubtitleOffset,

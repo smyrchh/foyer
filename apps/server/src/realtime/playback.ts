@@ -1,4 +1,4 @@
-import { can, bufferReportSchema } from '@afterhours/contracts'
+import { can, bufferReportSchema } from '@foyer/contracts'
 import { operationLimit } from './rate-limit.js'
 import type { PlaybackRecovery } from '../services/playback-recovery.js'
 import type {
@@ -7,14 +7,14 @@ import type {
   PlaybackSyncResponse,
   RoomSnapshot,
   ServerToClientEvents,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import {
   mediaReadySchema,
   mediaRemoveSchema,
   mediaSelectSchema,
   playbackCommandSchema,
   playbackSyncSchema,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { Server, Socket } from 'socket.io'
 import {
   PlaybackOperationError,

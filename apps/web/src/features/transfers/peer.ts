@@ -1,4 +1,4 @@
-import type { SignalBody } from '@afterhours/contracts'
+import type { SignalBody } from '@foyer/contracts'
 import type { Signaling } from './signaling'
 
 export type Route = 'unknown' | 'direct' | 'relayed'

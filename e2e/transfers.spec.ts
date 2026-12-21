@@ -765,7 +765,7 @@ test('both browser processes restart and resume the same committed copy', async 
   room,
 }, info) => {
   test.setTimeout(90000)
-  const profiles = await mkdtemp(resolve(tmpdir(), 'afterhours-transfer-'))
+  const profiles = await mkdtemp(resolve(tmpdir(), 'foyer-transfer-'))
   const paths = ['sender', 'receiver'].map((name) => resolve(profiles, name))
   let pages: Page[] = []
   const shutdown = () =>

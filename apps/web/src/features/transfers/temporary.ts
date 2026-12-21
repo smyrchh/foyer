@@ -8,7 +8,7 @@ export async function temporaryStorage(root: FileSystemDirectoryHandle) {
     for await (const item of dir.values()) {
       if (
         item.kind !== 'file' ||
-        !/^afterhours-remux-[\da-f-]{36}$/.test(item.name)
+        !/^(?:foyer|afterhours)-remux-[\da-f-]{36}$/.test(item.name)
       )
         continue
       const file = await (item as FileSystemFileHandle).getFile()

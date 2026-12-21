@@ -1,4 +1,4 @@
-import type { RoomSnapshot } from '@afterhours/contracts'
+import type { RoomSnapshot } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { useEffect, useState } from 'react'
 import { Copy, Share2 } from 'lucide-react'
@@ -50,7 +50,7 @@ export default function Invitation({
   }
   async function share() {
     try {
-      await navigator.share({ title: 'Afterhours', url })
+      await navigator.share({ title: 'Foyer', url })
       setFeedback('Invitation shared.')
     } catch (error) {
       setFeedback(

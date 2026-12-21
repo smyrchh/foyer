@@ -31,7 +31,7 @@ export async function movie(
     await file.truncate(mib * MiB)
     // Distinct markers make exchanges of otherwise empty blocks detectable.
     for (let i = Math.ceil((length + header.length) / MiB); i < mib; i++) {
-      const marker = Buffer.from('Afterhours ' + i)
+      const marker = Buffer.from('Foyer ' + i)
       await file.write(marker, 0, marker.length, i * MiB)
     }
     if (change) await file.write(Buffer.from('!'), 0, 1, (mib * MiB) / 2 + 100)

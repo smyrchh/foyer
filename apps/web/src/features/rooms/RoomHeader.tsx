@@ -1,12 +1,12 @@
 import { Settings2 } from 'lucide-react'
-import { can } from '@afterhours/contracts'
+import { can } from '@foyer/contracts'
 import Library from '../transfers/Library'
 import { RoomSettings } from './RoomSettings'
 import type { RoomSocket } from '../../lib/room-socket'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Share2, LogOut, Film, Music2, UsersRound } from 'lucide-react'
-import type { RoomSnapshot } from '@afterhours/contracts'
+import type { RoomSnapshot } from '@foyer/contracts'
 import { Panel } from '../../components/ui/Commands'
 import Wordmark from '../../components/ui/Wordmark'
 import { KeycapButton } from '../../components/ui/KeycapButton'
@@ -38,7 +38,7 @@ export default function RoomHeader({
   const [people, setPeople] = useState(false)
   return (
     <header className="lobby-actions">
-      <Link to="/" aria-label="Afterhours home">
+      <Link to="/" aria-label="Foyer home">
         <Wordmark />
       </Link>
       <nav className="media-nav" aria-label="Room media">

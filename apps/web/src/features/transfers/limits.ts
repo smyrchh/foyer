@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@afterhours/contracts'
+import { maxFileBytes } from '@foyer/contracts'
 function limit(input: unknown, fallback: number, min: number, max: number) {
   const n = Number(input)
   return Number.isSafeInteger(n) && n >= min && n <= max ? n : fallback

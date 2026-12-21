@@ -1,5 +1,5 @@
 import {useBufferReports} from './useBufferReports'
-import {can} from '@afterhours/contracts'
+import {can} from '@foyer/contracts'
 import type {Task} from '../transfers/task'
 import {ProgressiveStatus} from './ProgressiveStatus'
 import { useLibraryTarget, MediaTransfer } from '../transfers/integration'
@@ -32,7 +32,7 @@ import type {
   RoomSnapshot,
   SubtitleState,
   SubtitleStatus,
-} from '@afterhours/contracts'
+} from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import './playback.css'
 import type { LocalSource } from './engine/prepare'

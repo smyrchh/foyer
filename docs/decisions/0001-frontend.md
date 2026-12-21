@@ -3,7 +3,7 @@
 - **Status:** Accepted
 
 ## Context
-Afterhours needs a responsive browser interface with a small initial scope and room to grow into a watch-party app. The approved frontend stack is React, TypeScript, Vite, Tailwind CSS, shadcn/ui, and React Router.
+Foyer needs a responsive browser interface with a small initial scope and room to grow into a watch-party app. The approved frontend stack is React, TypeScript, Vite, Tailwind CSS, shadcn/ui, and React Router.
 
 ## Options considered
 - React with Vite, TypeScript, Tailwind CSS, shadcn/ui, and React Router.
