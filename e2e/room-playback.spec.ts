@@ -233,6 +233,47 @@ test('missing, unsupported, mismatched and corrupt files do not become ready; ma
   await ready(viewer)
 })
 
+test('invalid subtitles stay outside fullscreen and clear on dismissal, timeout or retry', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  for (const page of [host, viewer])
+    await page.getByText('Subtitles & appearance', { exact: true }).click()
+  const picker = (p: Page) =>
+    p.getByLabel('Choose local subtitle file', { exact: true })
+  await picker(host).setInputFiles(captionsFile)
+  await expect(viewer.locator('.subtitle-heading')).toContainText(
+    'captions.srt',
+  )
+  const wrong = {
+    name: 'invalid.srt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('bad'),
+  }
+  const problem = viewer.getByText(/without a cue timestamp/)
+  await picker(viewer).setInputFiles(wrong)
+  await expect(problem).toBeVisible()
+  await expect(viewer.locator('.film-shell [role=alert]')).toHaveCount(0)
+  await viewer.getByRole('button', { name: 'Dismiss subtitle error' }).click()
+  await expect(problem).toHaveCount(0)
+  await picker(viewer).setInputFiles(wrong)
+  await expect(problem).toBeVisible()
+  await viewer.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await expect(viewer.locator('.film-shell:fullscreen')).toBeVisible()
+  await expect(viewer.locator(':fullscreen [role=alert]')).toHaveCount(0)
+  await expect(problem).toHaveCount(0, { timeout: 8000 })
+  await viewer.evaluate(() => document.exitFullscreen())
+  await picker(viewer).setInputFiles(wrong)
+  await expect(problem).toBeVisible()
+  await picker(viewer).setInputFiles(captionsFile)
+  await expect(viewer.locator('.local-readiness')).toContainText(
+    'Subtitles ready',
+  )
+  await expect(problem).toHaveCount(0)
+})
+
 test('native subtitle cues match on both decoders and mismatch is recoverable', async ({
   participants,
 }) => {
@@ -257,6 +298,11 @@ test('native subtitle cues match on both decoders and mismatch is recoverable', 
   await expect(viewer.locator('.local-readiness')).toContainText(
     'Subtitles mismatch',
   )
+  const mismatch = viewer.getByText(/Subtitle files differ/)
+  await expect(mismatch).toBeVisible()
+  await expect(viewer.locator('.film-shell [role=alert]')).toHaveCount(0)
+  await viewer.getByRole('button', { name: 'Dismiss subtitle error' }).click()
+  await expect(mismatch).toHaveCount(0)
   await viewer
     .getByLabel('Choose local subtitle file', { exact: true })
     .setInputFiles(captionsFile)
@@ -561,6 +607,59 @@ for (const format of ['mp4', 'mkv', 'streamed mkv']) {
     }
   })
 }
+
+test('a two-minute timeline seek moves both players even if the initiator is waiting', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  const movie = resolve('e2e/fixtures/seek-six-minutes.mp4')
+  await host.getByLabel('Choose or replace local video').setInputFiles(movie)
+  await ready(host)
+  await viewer.getByLabel('Choose your local copy').setInputFiles(movie)
+  await ready(viewer)
+  await expect(host.getByLabel('Video ready', { exact: true })).toHaveCount(2)
+  const slider = host.getByRole('slider', { name: 'Seek playback' })
+  const box = await slider.boundingBox()
+  await slider.click({ position: { x: box!.width / 3, y: box!.height / 2 } })
+  for (const page of [viewer, host])
+    await expect.poll(() => position(page)).toBeGreaterThan(110)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect
+    .poll(() =>
+      host
+        .locator('video')
+        .evaluate(
+          (el: HTMLVideoElement) =>
+            !el.paused && !el.seeking && el.readyState >= 3,
+        ),
+    )
+    .toBe(true)
+  // Old position has metadata but no more frames. Only a new seek can
+  // trigger data delivery. Keep the actual native decoder for the new target.
+  await host.locator('video').evaluate((el: HTMLVideoElement) => {
+    Object.defineProperty(el, 'readyState', {
+      configurable: true,
+      get: () => 1,
+    })
+    el.addEventListener(
+      'seeking',
+      () => Reflect.deleteProperty(el, 'readyState'),
+      { once: true },
+    )
+    el.dispatchEvent(new Event('waiting'))
+  })
+  await slider.click({
+    position: { x: (box!.width * 2) / 3, y: box!.height / 2 },
+  })
+  for (const page of [viewer, host]) {
+    await expect
+      .poll(() => position(page), { timeout: 3500 })
+      .toBeGreaterThan(230)
+    const at = await position(page)
+    await expect.poll(() => position(page)).toBeGreaterThan(at + 0.25)
+  }
+})
 
 test('same-revision sync and canplay readiness do not restart a busy viewer seek', async ({
   participants,

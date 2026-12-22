@@ -54,7 +54,9 @@ stateDiagram-v2
   Paused --> Empty: Host removes video
 ```
 
-These are room states. Buffering, decoder end, autoplay blocking and seeking are local observations. The server can pause the group after a sustained stall. Independent mode leaves the other clocks running. See [buffer thresholds and hold expiry](progressive.md). A pause can stop the decoder immediately. A seek waits for data unless a different target on the same source supersedes the pending seek after metadata becomes available.
+These are room states. Buffering, decoder end, autoplay blocking and seeking are local observations. The server can pause the group after a sustained stall. Independent mode leaves the other clocks running. See [buffer thresholds and hold expiry](progressive.md). A pause can stop the decoder immediately.
+
+Once the decoder has metadata, a different target on the same source can interrupt a pending seek. The person who initiated a seek can also jump out of a wait for frames at the old position once the server accepts the command. Other buffering viewers catch up when their decoder has data. A repeated snapshot never restarts a busy seek.
 
 | Absolute drift | Decoder action when playing |
 | --- | --- |

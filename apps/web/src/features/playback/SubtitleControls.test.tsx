@@ -97,7 +97,6 @@ describe('SubtitleControls', () => {
         isHost={false}
         socket={socket.socket}
         videoRef={{ current: document.createElement('video') }}
-        onError={vi.fn()}
         onStatus={vi.fn()}
         onTrack={onTrack}
         onRoomState={vi.fn()}

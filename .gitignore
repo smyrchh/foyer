@@ -11,3 +11,4 @@ test-results/
 *.tsbuildinfo
 /playwright/.cache/
 /blob-report/
+/docs/learning/

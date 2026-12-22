@@ -37,7 +37,6 @@ type Props = {
   isHost: boolean
   socket: RoomSocket
   videoRef: RefObject<HTMLVideoElement | null>
-  onError: (message: string) => void
   onStatus: (status: SubtitleStatus) => void
   onTrack: (
     track: {
@@ -63,7 +62,6 @@ export default function SubtitleControls({
   isHost,
   socket,
   videoRef,
-  onError,
   onStatus,
   onTrack,
   onRoomState,
@@ -82,6 +80,15 @@ export default function SubtitleControls({
   const [fontSize, setFontSize] = useState(1.25)
   const [appearance, setAppearance] = useState<'soft' | 'high-contrast'>('soft')
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    if (!problem) return
+    const timer = window.setTimeout(() => setProblem(''), 6000)
+    return () => window.clearTimeout(timer)
+  }, [problem])
+  useEffect(() => {
+    setProblem('')
+  }, [mediaId, roomState?.subtitle?.subtitleId])
   const reportKey = useRef('')
   const activeTrackKey = useRef('')
   const previousMediaId = useRef(mediaId)
@@ -143,12 +150,16 @@ export default function SubtitleControls({
             ),
         )
       })
-      if (!mounted.current || previousMediaId.current !== mediaId) return
+      if (
+        !mounted.current ||
+        previousMediaId.current !== mediaId ||
+        reportKey.current !== key
+      )
+        return
       if (!result.ok) {
-        if (reportKey.current===key) reportKey.current=''
-        onError(result.error.message)
-      }
-      else if (
+        reportKey.current = ''
+        setProblem(result.error.message)
+      } else if (
         roomStateRef.current?.serverSessionId ===
           result.value.serverSessionId &&
         (roomStateRef.current?.revision ?? 0) <= result.value.revision
@@ -157,7 +168,7 @@ export default function SubtitleControls({
         setRoomState(result.value)
       }
     },
-    [mediaId, onError, roomId, socket],
+    [mediaId, roomId, socket],
   )
 
   const applyRoomState = useCallback(
@@ -339,6 +350,7 @@ export default function SubtitleControls({
 
   async function publishSubtitle(value: Prepared | null) {
     if (!isHost || !mediaId) return
+    setProblem('')
     setBusy(true)
     try {
       const metadata: Omit<SubtitleMetadata, 'revision'> | null = value
@@ -365,12 +377,12 @@ export default function SubtitleControls({
       })
       if (!mounted.current || previousMediaId.current !== mediaId) return
       if (!result.ok) {
-        onError(result.error.message)
+        setProblem(result.error.message)
         return
       }
       applyRoomState(result.value)
     } catch (error) {
-      onError(
+      setProblem(
         error instanceof Error
           ? error.message
           : 'Could not prepare this subtitle file.',
@@ -383,6 +395,7 @@ export default function SubtitleControls({
   async function readEmbedded(id: number) {
     const track = embedded?.tracks.find((t) => t.id === id)
     if (!track?.supported || !embedded) return
+    setProblem('')
     extraction.current?.abort()
     const controller = new AbortController()
     extraction.current = controller
@@ -399,7 +412,7 @@ export default function SubtitleControls({
       )
     } catch (error) {
       if (!controller.signal.aborted)
-        onError(
+        setProblem(
           error instanceof Error
             ? error.message
             : 'Could not extract embedded subtitles. Choose an SRT or VTT file.',
@@ -412,7 +425,7 @@ export default function SubtitleControls({
   useLibraryTarget('subtitle',file=>chooseFile(file))
   async function chooseFile(file?: File, matching?: SubtitleMetadata) {
     if (!file) return
-    onError('')
+    setProblem('')
     setBusy(true)
     setLocalStatus('checking')
     onStatus('checking')
@@ -432,17 +445,20 @@ export default function SubtitleControls({
       if (!current?.subtitle || current.mediaId !== mediaId) {
         setLocalStatus('waiting')
         onStatus('waiting')
-        onError('The host has not selected a room subtitle yet.')
+        setProblem('The host has not selected a room subtitle yet.')
         return
       }
       applyRoomState(current)
+      // Show guidance once per selection, never on every room sync.
+      if (!subtitleMatches(value, current.subtitle))
+        setProblem('Subtitle files differ. Choose the same track or SRT/VTT as the host.')
     } catch (error) {
       if (!mounted.current || previousMediaId.current !== mediaId) return
       setLocalStatus('unsupported')
       onStatus('unsupported')
       if (roomStateRef.current?.subtitle)
         void reportReadiness(roomStateRef.current, 'unsupported')
-      onError(
+      setProblem(
         error instanceof Error
           ? error.message
           : 'Could not read this subtitle file.',
@@ -453,6 +469,7 @@ export default function SubtitleControls({
   }
 
   async function skipSubtitles() {
+    setProblem('')
     if (isHost) await publishSubtitle(null)
     else if (roomStateRef.current?.subtitle)
       await reportReadiness(roomStateRef.current, 'skipped')
@@ -595,6 +612,19 @@ export default function SubtitleControls({
           )}
         </div>
       </div>
+      {problem && (
+        <div className="subtitle-error">
+          <span role="alert">{problem}</span>
+          <button
+            type="button"
+            className="text-button"
+            aria-label="Dismiss subtitle error"
+            onClick={() => setProblem('')}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="subtitle-adjustments">
         <div className="subtitle-offset">
           <span>
@@ -665,8 +695,7 @@ export default function SubtitleControls({
         </label>
       </div>
       <p className="subtitle-privacy" role="status">
-        {localStatus === 'mismatch' ? 'Subtitle files differ. Choose the same track or SRT/VTT as the host.'
-          : track && !trackUrl && localStatus === 'waiting' ? 'Choose the matching track on this device or skip subtitles.'
+        {track && !trackUrl && localStatus === 'waiting' ? 'Choose the matching track on this device or skip subtitles.'
           : track
           ? 'Share subtitle files only with trusted participants.'
           : embedded && !embedded.tracks.length ? 'No embedded tracks. Choose a local SRT or WebVTT file.' : 'SRT and WebVTT supported. Share subtitle files only with trusted participants.'}

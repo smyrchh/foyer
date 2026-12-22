@@ -374,7 +374,7 @@ export default function LocalPlaybackRoom({
         socket.connected,
         expected,
       )
-      // Pause is safe even during a seek. Position and play must wait for data.
+      // Pause immediately. A changed target may need to request different data.
       if (!next.isPlaying || expected >= end) {
         invalidatePlay()
         if (!video.paused) video.pause()
@@ -387,6 +387,7 @@ export default function LocalPlaybackRoom({
         video.src,
         status,
         video.readyState,
+        origin === 'seek:ack',
       )
       if (defer) {
         deferred.current = true
@@ -1105,6 +1106,7 @@ export default function LocalPlaybackRoom({
     const batch: PendingCommands = {mediaId, current:command, queue:[]}
     pending.current=batch
     let revision=canonical.revision
+    let acceptedSeek = false
     while (pending.current===batch) {
       const result = await new Promise<FeatureAck<PlaybackState>>((resolve) => {
         socket.timeout(8000).emit('playback:command', {
@@ -1120,6 +1122,7 @@ export default function LocalPlaybackRoom({
       }
       if (!applyRemotePlayback(result.value)) break
       revision=result.value.revision
+      if (batch.current.action === 'seek') acceptedSeek = true
       const next=batch.queue.shift()
       if(!next || playbackRef.current?.revision!==revision) break
       batch.current=next
@@ -1128,7 +1131,14 @@ export default function LocalPlaybackRoom({
     const queuedRemoval = afterCommand.current
     afterCommand.current = null
     queuedRemoval?.()
-    applyCurrentPlayback()
+    const latest = playbackRef.current
+    if (
+      acceptedSeek &&
+      latest?.revision === revision &&
+      latest.serverSessionId === canonical.serverSessionId
+    )
+      reconcilePlayback(latest, 'seek:ack')
+    else applyCurrentPlayback()
   }
 
   function requestedPosition(video:HTMLVideoElement){
@@ -2002,7 +2012,6 @@ export default function LocalPlaybackRoom({
           isHost={can(room,userId,'subtitles')}
           socket={socket}
           videoRef={videoRef}
-          onError={setError}
           onStatus={onSubtitleStatus}
           onTrack={onSubtitleTrack}
           onRoomState={onSubtitleRoomState}

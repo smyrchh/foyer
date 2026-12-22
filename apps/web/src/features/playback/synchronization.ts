@@ -101,14 +101,16 @@ export function networkRoundTrip(
   return elapsed >= 0 ? elapsed : null
 }
 
-// A new target can replace a seek after metadata arrives. A checkpoint
-// advancing along the same timeline must wait for the decoder to catch up.
+// Waiting for frames at the old position can deadlock a range-driven source:
+// only a seek will request the new range. Allow an acknowledged local seek
+// through that wait. Other buffering viewers still recover at their own pace.
 export function seekPolicy(
   previous: { source: string; state: PlaybackState } | null,
   next: PlaybackState,
   source: string,
   status: PlayerStatus,
   readyState: number,
+  localSeek = false,
 ) {
   const sameMedia =
     previous?.source === source && previous.state.mediaId === next.mediaId
@@ -117,7 +119,7 @@ export function seekPolicy(
     previous.state.serverSessionId === next.serverSessionId &&
     previous.state.revision === next.revision
   const supersedesSeek =
-    status === 'seeking' &&
+    (status === 'seeking' || (localSeek && status === 'waiting')) &&
     readyState >= 1 &&
     sameMedia &&
     !sameRevision &&
