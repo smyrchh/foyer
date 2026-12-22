@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Play, Pause, Volume2, VolumeX } from 'lucide-react'
 import { KeycapButton } from '../ui/KeycapButton'
 
@@ -34,6 +34,17 @@ export function TransportControls({
     </KeycapButton>
   )
 }
+const seekKeys = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+])
+
 export function MediaTimeline({
   position,
   duration,
@@ -50,7 +61,28 @@ export function MediaTimeline({
   disabled?: boolean
 }) {
   const [draft, setDraft] = useState<number | null>(null)
+  const gesture = useRef<'pointer' | 'keyboard' | null>(null)
   const current = draft ?? Math.min(duration, position)
+  // A disconnect or permission change can disable the input before release.
+  useEffect(() => {
+    if ((disabled || !duration) && gesture.current) {
+      gesture.current = null
+      setDraft(null)
+      onSeekCancel?.()
+    }
+  }, [disabled, duration, onSeekCancel])
+  function begin(kind: 'pointer' | 'keyboard') {
+    if (gesture.current) return
+    gesture.current = kind
+    onSeekStart?.()
+  }
+  function finish(target?: number) {
+    if (!gesture.current) return
+    gesture.current = null
+    setDraft(null)
+    if (target === undefined) onSeekCancel?.()
+    else onSeek(target)
+  }
   return (
     <label className="media-timeline">
       <span>{timeLabel(current)}</span>
@@ -67,33 +99,30 @@ export function MediaTimeline({
         onPointerDown={(event) => {
           if (event.nativeEvent.isTrusted)
             event.currentTarget.setPointerCapture(event.pointerId)
-          onSeekStart?.()
+          begin('pointer')
         }}
-        onChange={(e) => {
-          onSeekStart?.()
-          setDraft(e.target.valueAsNumber)
+        onKeyDown={(e) => {
+          if (seekKeys.has(e.key)) begin('keyboard')
+        }}
+        // A native change can arrive after pointerup with the old playback
+        // position. Only a new gesture may suspend room reconciliation.
+        onInput={(e) => {
+          const value = e.currentTarget.valueAsNumber
+          if (gesture.current) setDraft(value)
+          else onSeek(value) // Assistive input without a pointer or key event.
         }}
         onPointerUp={(e) => {
-          onSeek(e.currentTarget.valueAsNumber)
-          setDraft(null)
+          if (gesture.current === 'pointer')
+            finish(e.currentTarget.valueAsNumber)
         }}
-        onPointerCancel={() => {
-          setDraft(null)
-          onSeekCancel?.()
-        }}
-        onBlur={() => {
-          setDraft(null)
-          onSeekCancel?.()
-        }}
+        onPointerCancel={() => finish()}
+        onBlur={() => finish()}
         onLostPointerCapture={() => {
-          setDraft(null)
-          onSeekCancel?.()
+          if (gesture.current === 'pointer') finish()
         }}
         onKeyUp={(e) => {
-          if (draft !== null) {
-            onSeek(e.currentTarget.valueAsNumber)
-            setDraft(null)
-          }
+          if (gesture.current === 'keyboard' && seekKeys.has(e.key))
+            finish(draft ?? undefined)
         }}
       />
       <span>−{timeLabel(duration - current)}</span>

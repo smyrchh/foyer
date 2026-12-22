@@ -1693,3 +1693,68 @@ test('persistent queue restores order and repeat without restoring browser readi
   await expect(entries.first()).toContainText('Missing local file')
   await expect(page.getByLabel('Repeat all', { exact: true })).toBeVisible()
 })
+
+test('seeking mid-playback keeps the focused timeline and both decoders moving', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  const movie = resolve('e2e/fixtures/seek-six-minutes.mp4')
+  await host.getByLabel('Choose or replace local video').setInputFiles(movie)
+  await ready(host)
+  await viewer.getByLabel('Choose your local copy').setInputFiles(movie)
+  await ready(viewer)
+  await expect(host.getByLabel('Video ready', { exact: true })).toHaveCount(2)
+  await host.getByRole('button', { name: 'Play playback', exact: true }).click()
+  await expect.poll(() => position(host)).toBeGreaterThan(2)
+  const slider = host.getByRole('slider', { name: 'Seek playback' })
+  await slider.hover()
+  // Simulate a browser without a final lostpointercapture after change.
+  // Releasing a drag must finish the edit even while the slider keeps focus.
+  await slider.evaluate((el) => {
+    el.addEventListener('lostpointercapture', (event) =>
+      event.stopPropagation(),
+    )
+  })
+  const box = (await slider.boundingBox())!
+  for (const fraction of [0.36, 0.7, 0.15]) {
+    const x = box.x + box.width * fraction
+    const y = box.y + box.height / 2
+    await host.mouse.move(x - 64, y)
+    await host.mouse.down()
+    await host.mouse.move(x, y, { steps: 5 })
+    // Let a real timeupdate move the underlying playhead during the drag.
+    await host.locator('video').evaluate(
+      (v) =>
+        new Promise<void>((resolve) => {
+          v.addEventListener('timeupdate', () => resolve(), { once: true })
+        }),
+    )
+    const requested = Number(await slider.inputValue())
+    await host.mouse.up()
+    await expect(slider).toBeFocused()
+    for (const page of [viewer, host])
+      await expect
+        .poll(async () => Math.abs((await position(page)) - requested), {
+          timeout: 3000,
+        })
+        .toBeLessThan(2)
+    const at = await position(host)
+    await expect
+      .poll(() => position(host), { timeout: 2000 })
+      .toBeGreaterThan(at + 0.3)
+    await expect
+      .poll(
+        async () => Math.abs((await position(host)) - (await position(viewer))),
+        { timeout: 2500 },
+      )
+      .toBeLessThan(1)
+    await expect
+      .poll(
+        async () =>
+          Math.abs(Number(await slider.inputValue()) - (await position(host))),
+        { timeout: 1500 },
+      )
+      .toBeLessThan(1)
+  }
+})
