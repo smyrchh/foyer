@@ -19,6 +19,7 @@
 | A copy cannot be removed | Stop the transfer and close any preview. Leave rooms using this copy in other tabs. Removing history does not free local storage. |
 | Transfers unavailable | Try a secure origin and a standard browser profile with workers, OPFS, IndexedDB and Web Locks. Close duplicate room tabs. |
 | No route between peers | Check STUN and temporary TURN settings. A healthy socket can coexist with failed ICE. |
+| Transferring shows 0 B | Compare the messages on both devices. A route can be ready before storage checks finish. Keep both tabs open. The receiver retries a silent startup automatically. After the first block is verified and saved, the byte count should advance even if the rounded percentage stays at zero. Use Retry if reconnection fails. |
 | Disk check or write fails | Free storage and retry. Leave headroom for export. Removing a record can delete its local copy. |
 | Waiting for source file | The sender must reselect the original. A digest mismatch requires the right file or a new offer. |
 | Progress reached 100% but Prepare is absent | Wait for full verification. Prepare requires a matching current room selection. A generic file can be saved. |

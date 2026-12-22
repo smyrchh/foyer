@@ -241,6 +241,18 @@ export class Download extends Flow {
   get readable() {
     return this.ready && !this.stopped
   }
+  get awaitingIdentity() {
+    return !this.ready && !this.checking && !this.stopped
+  }
+  get awaitingFirstBlock() {
+    return (
+      this.readable &&
+      !this.checking &&
+      !this.ranges.bytes &&
+      !this.partial &&
+      !this.writing.size
+    )
+  }
   get contiguous() {
     return this.ranges.contiguous
   }

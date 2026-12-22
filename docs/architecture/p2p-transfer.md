@@ -30,6 +30,9 @@ sequenceDiagram
   B->>S: Trickle ICE candidates
   S->>A: Forward for current attempt
   A->>B: Establish ordered data channel
+  A->>B: Confirm original size, block size and SHA-256
+  B->>B: Recheck any saved blocks
+  B->>A: Report verified starting total
   B->>A: Request missing blocks
   A->>B: Binary frames
   B->>B: Check digest, write, flush and commit
@@ -37,6 +40,12 @@ sequenceDiagram
 ```
 
 SDP roles follow a deterministic ordering of authenticated IDs, independent of who sends the file. Both create negotiated stream 0. Trickle candidates travel privately through the same signaling service and wait for the matching attempt and description. STUN can discover routes. Optional TURN can carry the encrypted stream. The application server never assembles a file.
+
+### Why an open channel can still show 0 B
+
+The first message can reach a negotiated channel before the application handles its open event. Either event starts the accepted flows once. The receiver waits for the file identity, checks its disk and requests missing blocks. A silent identity exchange or first request triggers a retry after around ten seconds. This shorter deadline excludes disk inspection, partial blocks and writes.
+
+The sender normally resumes when the browser reports a low send buffer. Once a second the manager also checks uploads blocked by a full buffer and wakes the scheduler if capacity has returned. Neither signal advances the verified count. That requires an acknowledgement from the receiver after verification and storage.
 
 ## Normal and interrupted delivery
 

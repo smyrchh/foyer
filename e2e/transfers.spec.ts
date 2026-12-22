@@ -1175,3 +1175,104 @@ test('progressive slow transport raises the buffer target, then admits after ban
     await digestFile(path),
   )
 })
+
+test('the first transfer message survives a late receiver open callback', async ({
+  room,
+}, info) => {
+  const [a, b] = await room()
+  const path = await movie(info.outputPath('startup.mp4'), 3)
+  await b.evaluate(() => {
+    const create = RTCPeerConnection.prototype.createDataChannel
+    RTCPeerConnection.prototype.createDataChannel = function (...args) {
+      const dc = create.apply(this, args)
+      // Hold the application's open handler until the negotiated channel
+      // delivers its first real message. Keep delivery and ordering intact.
+      dc.addEventListener('open', (e) => e.stopImmediatePropagation(), {
+        once: true,
+      })
+      dc.addEventListener(
+        'message',
+        () => {
+          document.body.dataset.earlyMessage = 'yes'
+          setTimeout(() => dc.dispatchEvent(new Event('open')), 50)
+        },
+        { once: true },
+      )
+      return dc
+    }
+  })
+  await offer(a, path)
+  await accept(b)
+  await expect(b.locator('body')).toHaveAttribute('data-early-message', 'yes')
+  await progress(b, 0, 8000)
+  await expect(status(a)).toHaveText('Completed', { timeout: 20000 })
+  expect((await metrics(a)).opens).toBe(1)
+  expect(await digestFile(await (await exported(b)).path())).toBe(
+    await digestFile(path),
+  )
+})
+
+test('a missed low-buffer event cannot strand the first block', async ({
+  room,
+}, info) => {
+  const [a, b] = await room()
+  const path = await movie(info.outputPath('backpressure.mp4'), 4)
+  await a.evaluate(() => {
+    const create = RTCPeerConnection.prototype.createDataChannel
+    RTCPeerConnection.prototype.createDataChannel = function (...args) {
+      const dc = create.apply(this, args)
+      dc.addEventListener('bufferedamountlow', (e) => {
+        if (window.rtcTest.payload < 1024 * 1024) {
+          document.body.dataset.missedDrain = 'yes'
+          e.stopImmediatePropagation()
+        }
+      })
+      return dc
+    }
+  })
+  await offer(a, path)
+  await accept(b)
+  await expect(a.locator('body')).toHaveAttribute('data-missed-drain', 'yes')
+  await progress(b, 0, 9000)
+  await expect(status(a)).toHaveText('Completed', { timeout: 20000 })
+  expect((await metrics(a)).opens).toBe(1)
+  expect(await digestFile(await (await exported(b)).path())).toBe(
+    await digestFile(path),
+  )
+})
+
+for (const side of ['sender', 'receiver']) {
+  test(`a silent first channel on the ${side} reconnects before any bytes commit`, async ({
+    room,
+  }, info) => {
+    const [a, b] = await room()
+    const path = await movie(info.outputPath('silent.mp4'), 3)
+    await (side === 'sender' ? a : b).evaluate(() => {
+      const create = RTCPeerConnection.prototype.createDataChannel
+      RTCPeerConnection.prototype.createDataChannel = function (...args) {
+        const dc = create.apply(this, args)
+        if (window.rtcTest.channels.length === 1) dc.send = () => {}
+        return dc
+      }
+    })
+    await offer(a, path)
+    await accept(b)
+    await expect(
+      b.getByText(
+        side === 'sender'
+          ? 'Waiting for the sender to start.'
+          : 'Receiving the first block. Progress updates after verification.',
+      ),
+    ).toBeVisible()
+    await expect(
+      a.getByText('Waiting for the receiver to confirm saved blocks.'),
+    ).toBeVisible()
+    expect((await metrics(b)).acks).toBe(0)
+    await progress(b, 0, 25000)
+    expect((await metrics(b)).opens).toBeGreaterThan(1)
+    await expect(status(a)).toHaveText('Completed', { timeout: 20000 })
+    expect(await digestFile(await (await exported(b)).path())).toBe(
+      await digestFile(path),
+    )
+  })
+}

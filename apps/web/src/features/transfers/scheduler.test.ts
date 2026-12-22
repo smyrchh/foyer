@@ -55,3 +55,32 @@ it('invalidates pending callbacks and releases hashing and flow resources exactl
   expect(task.flow).toBeUndefined()
   expect(task.disk).toBeUndefined()
 })
+
+it('checks blocked pumps on a missed drain without polling or reviving a cancelled upload', () => {
+  vi.useFakeTimers()
+  const scheduler = new Scheduler()
+  let buffered = limits.high
+  const pump = {
+    buffered: () => buffered,
+    step: vi.fn(() => false),
+    failed: vi.fn(),
+  }
+  scheduler.add(pump)
+  vi.runAllTimers()
+  scheduler.checkDrain()
+  expect(vi.getTimerCount()).toBe(0)
+  expect(pump.step).not.toHaveBeenCalled()
+  buffered = 0
+  scheduler.checkDrain()
+  scheduler.checkDrain()
+  vi.runAllTimers()
+  expect(pump.step).toHaveBeenCalledOnce()
+  buffered = limits.high
+  scheduler.wake()
+  vi.runAllTimers()
+  scheduler.remove(pump)
+  buffered = 0
+  scheduler.checkDrain()
+  expect(vi.getTimerCount()).toBe(0)
+  scheduler.close()
+})

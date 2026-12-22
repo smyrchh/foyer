@@ -10,6 +10,7 @@ export type Pump = {
 
 export class Scheduler {
   private pumps = new Set<Pump>()
+  private blocked = new Set<Pump>()
   private timer?: number
   add(pump: Pump) {
     this.pumps.add(pump)
@@ -17,6 +18,17 @@ export class Scheduler {
   }
   remove(pump: Pump) {
     this.pumps.delete(pump)
+    this.blocked.delete(pump)
+  }
+  // The manager's existing one-second tick covers a missed low-water event.
+  // Only re-arm a pump that actually hit the limit and has since drained.
+  checkDrain() {
+    for (const p of this.blocked) {
+      if (p.buffered() < limits.high) {
+        this.wake()
+        return
+      }
+    }
   }
   wake = () => {
     if (this.timer !== undefined) return
@@ -29,7 +41,12 @@ export class Scheduler {
       let progress = false
       for (const p of this.pumps) {
         try {
-          if (p.buffered() < limits.high && p.step()) {
+          if (p.buffered() >= limits.high) {
+            this.blocked.add(p)
+            continue
+          }
+          this.blocked.delete(p)
+          if (p.step()) {
             remaining--
             progress = true
           }
@@ -45,5 +62,6 @@ export class Scheduler {
   close() {
     window.clearTimeout(this.timer)
     this.pumps.clear()
+    this.blocked.clear()
   }
 }

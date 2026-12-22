@@ -43,6 +43,19 @@ function guidance(t: Task) {
       return 'Waiting for a reply. No file data sent yet.'
     case 'connecting':
       return 'Setting up a private connection between tabs.'
+    case 'transferring':
+      if (t.waitingForCheckpoint) {
+        if (t.sending)
+          return 'Waiting for the receiver to confirm saved blocks.'
+        return t.flow && 'awaitingIdentity' in t.flow && t.flow.awaitingIdentity
+          ? 'Waiting for the sender to start.'
+          : 'Checking local storage and saved blocks.'
+      }
+      if (!t.bytes)
+        return t.sending
+          ? 'Waiting for the receiver to verify the first block.'
+          : 'Receiving the first block. Progress updates after verification.'
+      return
     case 'waiting for source file':
       return 'Select the same original. We’ll check it before continuing.'
     case 'waiting for sender':

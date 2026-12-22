@@ -368,6 +368,7 @@ export class TransferManager {
     this.changed()
   }
   private tick() {
+    this.scheduler.checkDrain()
     for (const t of this.live) {
       const now = Date.now()
       if (t.due && now >= t.due && this.signaling.has(t.m.peer)) {
@@ -380,6 +381,17 @@ export class TransferManager {
             'Waiting for the original file. Retry if your peer is back.',
           )
         }
+      }
+      // Detect silence in either direction of the handshake. Never use the
+      // startup deadline while restoring checkpoints or receiving a block.
+      if (
+        t.flow instanceof Download &&
+        (t.flow.awaitingIdentity || t.flow.awaitingFirstBlock) &&
+        now - t.activity > 10000
+      ) {
+        this.retry(t)
+        this.prune(t.m.peer)
+        continue
       }
       // A sender can be waiting on a full disk scan before the first ACK
       // or after the last one. Local disk jobs report progress as they run.

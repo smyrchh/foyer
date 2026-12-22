@@ -82,16 +82,25 @@ export class Peer {
     dc.binaryType = 'arraybuffer'
     dc.bufferedAmountLowThreshold = this.lowWater
     dc.onbufferedamountlow = this.events.low
-    dc.onmessage = (e) => {
-      if (this.signaling.has(this.id)) this.events.data(e.data)
-      else this.fail()
-    }
-    dc.onclose = dc.onerror = this.fail
-    dc.onopen = () => {
+    let notified = false
+    const opened = () => {
+      if (notified || dc !== this.channel || !this.open) return
+      if (!this.authorized) return this.fail()
+      notified = true
       window.clearTimeout(this.timeout)
       this.events.open()
       void this.inspect(pc)
     }
+    dc.onopen = opened
+    dc.onmessage = (e) => {
+      if (dc !== this.channel) return
+      if (!this.authorized) return this.fail()
+      // A negotiated channel can already be open when its first message
+      // arrives. Install the accepted flows before dispatching that message.
+      opened()
+      if (dc === this.channel && notified) this.events.data(e.data)
+    }
+    dc.onclose = dc.onerror = this.fail
     pc.ondatachannel = (e) => e.channel.close()
     pc.onicecandidate = ({ candidate }) => {
       if (!candidate || this.closed || pc !== this.pc) return
