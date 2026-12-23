@@ -349,15 +349,19 @@ export default function LocalPlaybackRoom({
             : undefined,
         file: localIsReady && file ? file : undefined,
         open: async (received) => {
-          if (
-            currentMedia.sizeBytes !== received.size ||
-            currentMedia.fingerprint !== (await fingerprintFile(received))
-          ) {
-            setError('The received video does not match this room.')
+          const sameSize = currentMedia.sizeBytes === received.size
+          const fingerprint = sameSize ? await fingerprintFile(received) : null
+          if (currentMedia.mediaId !== mediaStateRef.current?.media?.mediaId)
             return
-          }
-          if (currentMedia.mediaId === mediaStateRef.current?.media?.mediaId)
-            await chooseFile(received)
+          if (!sameSize)
+            return setError(
+              'File sizes differ. Request the current room video again.',
+            )
+          if (currentMedia.fingerprint !== fingerprint)
+            return setError(
+              'The sampled file contents differ. Request the current room video again.',
+            )
+          await chooseFile(received)
         },
       }}
     />
@@ -854,7 +858,7 @@ export default function LocalPlaybackRoom({
               {localStatus === 'mismatch' && localMetadata && currentMedia && (
                 <div role="alert">
                   {mismatchReason(localMetadata, currentMedia)} Choose the same
-                  copy as the host.
+                  copy as the host or request the room video.
                   <button onClick={() => inputRef.current?.click()}>
                     Choose another file
                   </button>

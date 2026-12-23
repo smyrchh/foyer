@@ -486,7 +486,7 @@ export function useMediaSource({
       if (!mime) {
         if (playerCanPlayRef.current && localStatusRef.current === 'ready') {
           setError(
-            'This file cannot replace the current video. Choose MP4, WebM or MKV.',
+            'Unsupported video container. Choose MP4, WebM or MKV to replace the current video.',
           )
           return
         }
@@ -506,7 +506,7 @@ export function useMediaSource({
         setFile(selected)
         setLocalStatus('unsupported')
         setError(
-          'Choose an MP4, WebM or MKV file. MKV support depends on its video and audio codecs.',
+          'Unsupported video container. Choose an MP4, WebM or MKV file with compatible codecs.',
         )
         setPlayerStatus('error')
         const currentMedia = mediaStateRef.current?.media
@@ -819,7 +819,11 @@ export function useMediaSource({
       setError(
         source?.attach
           ? 'The browser rejected the prepared stream. Retry or choose another audio track.'
-          : 'This video’s codec could not be decoded by the browser. Try an H.264 MP4 or another MP4/WebM file.',
+          : event.currentTarget.error?.code === 2
+            ? 'The video can no longer be read. Select the local file again.'
+            : event.currentTarget.error?.code === 3
+              ? 'Video decoding failed. Check for a damaged file or try a browser with the required codec.'
+              : 'This browser cannot play the video or audio format. Try an H.264 MP4 with AAC audio.',
       )
       const media = mediaStateRef.current?.media
       if (media)

@@ -29,7 +29,9 @@ export function supportedVideoMime(
 
 export async function fingerprintFile(file: File): Promise<string> {
   if (!globalThis.crypto?.subtle)
-    throw new Error('Secure browser hashing is unavailable in this context.')
+    throw new Error(
+      'Secure file matching is unavailable. Open Foyer over HTTPS in an up-to-date browser.',
+    )
   const first = new Uint8Array(await readBlob(file.slice(0, CHUNK_BYTES)))
   const last = new Uint8Array(
     await readBlob(file.slice(Math.max(0, file.size - CHUNK_BYTES), file.size)),
@@ -93,7 +95,8 @@ export function mismatchReason(
 ) {
   if (local.sizeBytes !== host.sizeBytes) return 'File sizes differ.'
   if (local.mimeType !== host.mimeType) return 'Video formats differ.'
-  if (local.fingerprint !== host.fingerprint) return 'The file contents differ.'
+  if (local.fingerprint !== host.fingerprint)
+    return 'The sampled file contents differ.'
   if (!(Math.abs(local.durationSeconds - host.durationSeconds) <= tolerance))
     return 'Video durations differ.'
   return ''

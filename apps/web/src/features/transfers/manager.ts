@@ -709,6 +709,7 @@ export class TransferManager {
     t.stop()
     const generation = t.generation
     t.busy = true
+    const previousPhase = t.m.phase
     this.changed()
     try {
       if (t.m.phase === 'pending') {
@@ -731,17 +732,31 @@ export class TransferManager {
       if (asset?.fingerprint) t.m.fingerprint = asset.fingerprint
       if (duration) t.m.duration = duration
       await checkpoint(t.m)
+    } catch (cause) {
       if (t.generation !== generation) return
-      t.busy = false
-      t.move('connecting')
-      const sent = this.notify(t, 'accept')
-      this.connect(t)
-      if (!(await sent) && t.generation === generation && t.active)
-        this.retry(t)
-    } catch {
-      if (t.generation === generation)
-        this.fail(t, 'Cannot reserve storage. Free disk space, then retry.')
+      t.m.phase = previousPhase
+      this.fail(
+        t,
+        cause instanceof DOMException && cause.name === 'QuotaExceededError'
+          ? 'Not enough browser storage. Free disk space or remove unused downloads, then retry.'
+          : 'Cannot access browser storage. Check site permissions and try again outside private browsing.',
+      )
+      return
     }
+    if (t.generation !== generation) return
+    t.busy = false
+    t.move('connecting')
+    const sent = this.notify(t, 'accept')
+    try {
+      this.connect(t)
+    } catch {
+      this.fail(
+        t,
+        'Cannot open a peer connection. Check browser permissions and retry.',
+      )
+      return
+    }
+    if (!(await sent) && t.generation === generation && t.active) this.retry(t)
   }
   pause(t: Task, local = true) {
     if (

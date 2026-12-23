@@ -476,13 +476,23 @@ test('insufficient quota and worker write failure can be retried', async ({
   await offer(a, path)
   await b.evaluate(() => {
     const estimate = navigator.storage.estimate.bind(navigator.storage)
+    let first = true
     navigator.storage.estimate = async () => {
+      if (first) {
+        first = false
+        return { quota: 1024, usage: 0 }
+      }
       navigator.storage.estimate = estimate
-      return { quota: 1024, usage: 0 }
+      throw new DOMException('Storage unavailable', 'SecurityError')
     }
   })
   await accept(b)
   await expect(b.locator('.transfer-row')).toContainText('Free disk space')
+  expect((await metrics(a)).payload).toBe(0)
+  await button(b, 'Retry').click()
+  await expect(b.locator('.transfer-row')).toContainText(
+    'Check site permissions',
+  )
   expect((await metrics(a)).payload).toBe(0)
   await b.evaluate(() => (window.rtcTest.denyWrite = true))
   await button(b, 'Retry').click()
