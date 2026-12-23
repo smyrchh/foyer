@@ -3,7 +3,7 @@
 Use Node **22.23.4** from [.node-version](../../.node-version), npm 10 or 11 and a POSIX shell. The workspace accepts Node 22.23.4 up to but excluding 23. On Windows use WSL for shell commands. Install once at the repository root.
 
 ```sh
-git clone https://github.com/smyrchh/afterhours.git foyer
+git clone https://github.com/smyrchh/foyer.git
 cd foyer
 npm ci
 npm run dev:fixture
@@ -23,7 +23,7 @@ Visit http://127.0.0.1:4173 in a regular window and another profile or private w
 Docker is optional for the fast path. Read the [port exposure warning](../../supabase/README.md) first. Use only an isolated or properly firewalled machine. These commands target the local stack.
 
 ```sh
-docker network inspect afterhours-local >/dev/null 2>&1 || docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 afterhours-local
+docker network inspect foyer-local >/dev/null 2>&1 || docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 foyer-local
 npm run db:local:start
 npm run test:e2e:local
 ```

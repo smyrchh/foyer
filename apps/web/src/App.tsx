@@ -15,6 +15,8 @@ import {
   useEntryConnection,
   getAck,
   entryError,
+  scheduleRateLimitReconnect,
+  socketRateLimitMessage,
 } from './features/rooms/connection'
 import RoomHeader from './features/rooms/RoomHeader'
 import LandingPage from './features/landing/LandingPage'
@@ -137,6 +139,7 @@ function SessionRoutes() {
     const updateActiveRoom = (r: RoomSnapshot) => {
       if (r.roomId === activeId.current) state(r)
     }
+    let rateLimitRetry: number | undefined
     s.on('room:state', updateActiveRoom)
     s.on('room:presence', updateActiveRoom)
     s.on('room:joined', (r) => {
@@ -169,6 +172,10 @@ function SessionRoutes() {
       setError(entryError(roomError))
     })
     s.on('connect', () => {
+      if (rateLimitRetry !== undefined) {
+        window.clearTimeout(rateLimitRetry)
+        rateLimitRetry = undefined
+      }
       setConnected(true)
       setError('')
       const id = activeId.current
@@ -189,6 +196,15 @@ function SessionRoutes() {
     })
     s.on('disconnect', () => setConnected(false))
     s.on('connect_error', (e) => {
+      if (e.message === 'RATE_LIMITED') {
+        setConnected(false)
+        setError(socketRateLimitMessage)
+        if (rateLimitRetry === undefined)
+          rateLimitRetry = scheduleRateLimitReconnect(s, () => {
+            rateLimitRetry = undefined
+          })
+        return
+      }
       if (!s.active)
         setError(
           e.message === 'UNAUTHENTICATED'
@@ -198,6 +214,7 @@ function SessionRoutes() {
     })
     if (activeId.current) s.connect()
     return () => {
+      if (rateLimitRetry !== undefined) window.clearTimeout(rateLimitRetry)
       s.disconnect()
       s.removeAllListeners()
     }

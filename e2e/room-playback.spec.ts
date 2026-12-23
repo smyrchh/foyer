@@ -17,45 +17,45 @@ import type {
 const videoFile = resolve('e2e/fixtures/sample.webm')
 const captionsFile = resolve('e2e/fixtures/captions.srt')
 
-const test = base.extend<{ participants: (count?: number,touch?:boolean) => Promise<Page[]> }>(
-  {
-    participants: async ({ browser }, use, testInfo) => {
-      const contexts: BrowserContext[] = []
-      const pageErrors: string[] = []
-      await use(async (count = 2,touch=false) => {
-        const pages: Page[] = []
-        for (let i = 0; i < count; i++) {
-          const context = await browser.newContext({
-            baseURL: 'http://127.0.0.1:4173',
-            reducedMotion: 'reduce',
-            hasTouch:touch,
-            isMobile:touch,
-          })
-          contexts.push(context)
-          const page = await context.newPage()
-          page.on('pageerror', (error) => pageErrors.push(error.message))
-          pages.push(page)
-        }
-        return pages
-      })
-      try {
-        if (testInfo.status !== testInfo.expectedStatus) {
-          for (const [index, context] of contexts.entries()) {
-            const page = context.pages()[0]
-            if (page && !page.isClosed())
-              await testInfo.attach(`participant-${index + 1}`, {
-                body: await page.screenshot(),
-                contentType: 'image/png',
-              })
-          }
-        }
-        expect(pageErrors, 'uncaught browser errors').toEqual([])
-      } finally {
-        await Promise.all(contexts.map((context) => context.close()))
+const test = base.extend<{
+  participants: (count?: number, touch?: boolean) => Promise<Page[]>
+}>({
+  participants: async ({ browser }, use, testInfo) => {
+    const contexts: BrowserContext[] = []
+    const pageErrors: string[] = []
+    await use(async (count = 2, touch = false) => {
+      const pages: Page[] = []
+      for (let i = 0; i < count; i++) {
+        const context = await browser.newContext({
+          baseURL: 'http://127.0.0.1:4173',
+          reducedMotion: 'reduce',
+          hasTouch: touch,
+          isMobile: touch,
+        })
+        contexts.push(context)
+        const page = await context.newPage()
+        page.on('pageerror', (error) => pageErrors.push(error.message))
+        pages.push(page)
       }
-    },
+      return pages
+    })
+    try {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        for (const [index, context] of contexts.entries()) {
+          const page = context.pages()[0]
+          if (page && !page.isClosed())
+            await testInfo.attach(`participant-${index + 1}`, {
+              body: await page.screenshot(),
+              contentType: 'image/png',
+            })
+        }
+      }
+      expect(pageErrors, 'uncaught browser errors').toEqual([])
+    } finally {
+      await Promise.all(contexts.map((context) => context.close()))
+    }
   },
-)
+})
 async function create(host: Page) {
   await host.goto('/')
   await host.getByLabel('Your name').fill('Host')
@@ -313,11 +313,19 @@ test('native subtitle cues match on both decoders and mismatch is recoverable', 
   await expect(captions).toHaveAttribute('aria-pressed', 'true')
   await captions.click()
   await expect(captions).toHaveAttribute('aria-pressed', 'false')
-  await expect(host.getByRole('button', { name: 'Toggle captions' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    host.getByRole('button', { name: 'Toggle captions' }),
+  ).toHaveAttribute('aria-pressed', 'true')
   await captions.click()
   await viewer.locator('.film-shell').focus()
   await viewer.keyboard.press('c')
-  await expect.poll(()=>viewer.locator('video').evaluate((v:HTMLVideoElement)=>v.textTracks[0]?.mode)).toBe('disabled')
+  await expect
+    .poll(() =>
+      viewer
+        .locator('video')
+        .evaluate((v: HTMLVideoElement) => v.textTracks[0]?.mode),
+    )
+    .toBe('disabled')
   await viewer.keyboard.press('c')
   await viewer.keyboard.press(']')
   await expect(viewer.locator('.subtitle-offset strong')).toHaveText('+0.25 s')
@@ -551,7 +559,9 @@ for (const format of ['mp4', 'mkv', 'streamed mkv']) {
     const [host, viewer] = await participants()
     if (format === 'streamed mkv') await withoutNativeMkv(viewer)
     await join(viewer, await create(host))
-    const file = resolve(`e2e/fixtures/seek-six-minutes.${format === 'streamed mkv' ? 'mkv' : format}`)
+    const file = resolve(
+      `e2e/fixtures/seek-six-minutes.${format === 'streamed mkv' ? 'mkv' : format}`,
+    )
     await host.getByLabel('Choose or replace local video').setInputFiles(file)
     await ready(host)
     await viewer.getByLabel('Choose your local copy').setInputFiles(file)
@@ -752,7 +762,9 @@ test('solo host defers correction until its decoder has data again', async ({
   await expect.poll(() => position(host)).toBeCloseTo(18, 0)
 })
 
-test('three decoders isolate buffering, recover without a canplay event and follow the latest command', async ({participants}) => {
+test('three decoders isolate buffering, recover without a canplay event and follow the latest command', async ({
+  participants,
+}) => {
   const [host, slow, peer] = await participants(3)
   const url = await create(host)
   await join(slow, url, 'Slow')
@@ -760,76 +772,106 @@ test('three decoders isolate buffering, recover without a canplay event and foll
   await load(host, slow)
   await peer.getByLabel('Choose your local copy').setInputFiles(videoFile)
   await ready(peer)
-  await expect(host.getByLabel('Video ready', {exact:true})).toHaveCount(3)
-  await host.getByLabel('Play playback', {exact:true}).click()
-  await expect.poll(()=>position(slow)).toBeGreaterThan(0.3)
+  await expect(host.getByLabel('Video ready', { exact: true })).toHaveCount(3)
+  await host.getByLabel('Play playback', { exact: true }).click()
+  await expect.poll(() => position(slow)).toBeGreaterThan(0.3)
   const video = slow.locator('video')
-  await video.evaluate((v:HTMLVideoElement)=>{
+  await video.evaluate((v: HTMLVideoElement) => {
     v.pause()
-    Object.defineProperty(v,'readyState',{configurable:true,get:()=>1})
+    Object.defineProperty(v, 'readyState', { configurable: true, get: () => 1 })
     v.dispatchEvent(new Event('waiting'))
   })
   await expect(slow.getByText('Buffering locally')).toBeVisible()
   await seek(host, 16)
-  await expect.poll(()=>position(peer)).toBeGreaterThan(16.3)
-  await expect.poll(()=>position(host)).toBeGreaterThan(16.3)
+  await expect.poll(() => position(peer)).toBeGreaterThan(16.3)
+  await expect.poll(() => position(host)).toBeGreaterThan(16.3)
   expect(await position(slow)).toBeLessThan(10)
-  await video.evaluate((v:HTMLVideoElement)=>{
-    Reflect.deleteProperty(v,'readyState')
+  await video.evaluate((v: HTMLVideoElement) => {
+    Reflect.deleteProperty(v, 'readyState')
     v.dispatchEvent(new Event('loadeddata'))
   })
-  await expect.poll(async()=> Math.abs(await position(peer)-await position(slow))).toBeLessThan(1)
-  await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>!v.paused && !v.seeking)).toBe(true)
-  await video.evaluate((v:HTMLVideoElement)=>{
+  await expect
+    .poll(async () => Math.abs((await position(peer)) - (await position(slow))))
+    .toBeLessThan(1)
+  await expect
+    .poll(() =>
+      video.evaluate((v: HTMLVideoElement) => !v.paused && !v.seeking),
+    )
+    .toBe(true)
+  await video.evaluate((v: HTMLVideoElement) => {
     v.dispatchEvent(new Event('stalled'))
     v.dispatchEvent(new Event('timeupdate'))
   })
   await expect(slow.getByText('Buffering locally')).toHaveCount(0)
-  await host.getByLabel('Pause playback', {exact:true}).click()
-  for(const page of [host,peer,slow])
-    await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.paused)).toBe(true)
+  await host.getByLabel('Pause playback', { exact: true }).click()
+  for (const page of [host, peer, slow])
+    await expect
+      .poll(() =>
+        page.locator('video').evaluate((v: HTMLVideoElement) => v.paused),
+      )
+      .toBe(true)
 })
 
-test('rapid play, pause and successive seeks preserve the last host intent', async ({participants})=>{
-  const [host,viewer]=await participants()
-  await join(viewer,await create(host))
-  await load(host,viewer)
-  await host.locator('.film-shell').evaluate((shell)=>{
-    const key=(key:string)=>shell.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
+test('rapid play, pause and successive seeks preserve the last host intent', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  await host.locator('.film-shell').evaluate((shell) => {
+    const key = (key: string) =>
+      shell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
     key(' ')
     key(' ')
     key('ArrowRight')
     key('ArrowRight')
     key('ArrowRight')
   })
-  for(const page of [host,viewer]){
-    await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.paused && !v.seeking && Math.abs(v.currentTime-15)<0.5)).toBe(true)
+  for (const page of [host, viewer]) {
+    await expect
+      .poll(() =>
+        page
+          .locator('video')
+          .evaluate(
+            (v: HTMLVideoElement) =>
+              v.paused && !v.seeking && Math.abs(v.currentTime - 15) < 0.5,
+          ),
+      )
+      .toBe(true)
     await expect(page.getByText(/Room playback changed/)).toHaveCount(0)
   }
 })
 
-test('an interrupted play is retried, a denied play waits for a local gesture', async ({participants})=>{
-  const [host,viewer]=await participants()
-  await join(viewer,await create(host))
-  await load(host,viewer)
-  await viewer.locator('video').evaluate((v:HTMLVideoElement)=>{
-    const play=v.play.bind(v)
-    let attempts=0
-    v.play=()=>{
-      v.dataset.attempts=String(++attempts)
-      if(attempts===1)return Promise.reject(new DOMException('Interrupted','AbortError'))
-      if(attempts===2)return Promise.reject(new DOMException('Gesture required','NotAllowedError'))
+test('an interrupted play is retried, a denied play waits for a local gesture', async ({
+  participants,
+}) => {
+  const [host, viewer] = await participants()
+  await join(viewer, await create(host))
+  await load(host, viewer)
+  await viewer.locator('video').evaluate((v: HTMLVideoElement) => {
+    const play = v.play.bind(v)
+    let attempts = 0
+    v.play = () => {
+      v.dataset.attempts = String(++attempts)
+      if (attempts === 1)
+        return Promise.reject(new DOMException('Interrupted', 'AbortError'))
+      if (attempts === 2)
+        return Promise.reject(
+          new DOMException('Gesture required', 'NotAllowedError'),
+        )
       return play()
     }
   })
-  await host.getByLabel('Play playback',{exact:true}).click()
-  const enable=viewer.getByRole('button',{name:'Enable playback'})
+  await host.getByLabel('Play playback', { exact: true }).click()
+  const enable = viewer.getByRole('button', { name: 'Enable playback' })
   await expect(enable).toBeVisible()
-  await viewer.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await viewer.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  )
   await viewer.waitForTimeout(600)
   expect(await viewer.locator('video').getAttribute('data-attempts')).toBe('2')
   await enable.click()
-  await expect.poll(()=>position(viewer)).toBeGreaterThan(0.3)
+  await expect.poll(() => position(viewer)).toBeGreaterThan(0.3)
   await expect(enable).toHaveCount(0)
 })
 
@@ -892,7 +934,9 @@ test('room controls keep the same decoder in focus and fullscreen and isolate ke
   ).toBeInViewport({ ratio: 1 })
   const bounds = await video.boundingBox()
   const shell = await host.locator('.film-shell').boundingBox()
-  expect(Math.abs(bounds!.x + bounds!.width / 2 - shell!.x - shell!.width / 2)).toBeLessThan(1)
+  expect(
+    Math.abs(bounds!.x + bounds!.width / 2 - shell!.x - shell!.width / 2),
+  ).toBeLessThan(1)
   await host.locator('.film-shell').focus()
   await host.keyboard.press('Control+k')
   const search = host.getByRole('combobox')
@@ -1556,13 +1600,19 @@ test('a delayed initial connection and long filenames remain usable on a narrow 
   participants,
 }) => {
   const [host] = await participants(1, true)
-  await host.setViewportSize({width: 360, height: 740})
+  await host.setViewportSize({ width: 360, height: 740 })
   let release!: () => void
-  const pending = new Promise<void>(resolve => { release = resolve })
-  await host.route('**/socket.io/**', async route => {
-    await pending
-    await route.continue()
-  }, {times: 1})
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await host.route(
+    '**/socket.io/**',
+    async (route) => {
+      await pending
+      await route.continue()
+    },
+    { times: 1 },
+  )
   await host.goto('/')
   await host.getByLabel('Your name').fill('W'.repeat(32))
   await host.getByRole('button', { name: 'Create room', exact: true }).click()
@@ -1579,8 +1629,14 @@ test('a delayed initial connection and long filenames remain usable on a narrow 
     buffer: await readFile(videoFile),
   })
   await ready(host)
-  expect(await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  expect(await host.locator('.watch-heading h2').evaluate(el => el.clientHeight)).toBeLessThan(70)
+  expect(
+    await host.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
+  expect(
+    await host.locator('.watch-heading h2').evaluate((el) => el.clientHeight),
+  ).toBeLessThan(70)
   await expect(removeShared(host)).toBeInViewport()
 })
 

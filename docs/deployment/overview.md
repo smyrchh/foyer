@@ -14,11 +14,11 @@ flowchart TD
   Turn <--> Peer
 ```
 
-[Operator runbook](../DEPLOYMENT.md) · [Render blueprint](../../render.yaml) · [Environment reference](../../.env.example)
+[Production setup](production.md) · [WebRTC TURN](webrtc-turn.md) · [Single-instance model](../operations/single-instance.md) · [Render blueprint](../../render.yaml) · [Environment reference](../../.env.example)
 
 Build the web workspace from the repository root with `npm run build:web` and publish `apps/web/dist`. Use public HTTPS Supabase and socket URLs and the publishable key. Confirm SPA fallback on both `/r/:code` and `/room/:roomId/music`. Changing Vite settings requires a rebuild.
 
-Render builds the server workspace, listens on the assigned port and serves `/health`. Supply the exact HTTPS frontend origin in `WEB_ORIGIN`, the matching Supabase URL and server secret. Use a single live instance. A rolling restart can interrupt sockets and clears the music queue. PostgreSQL recovery requires the complete migration chain. This overhaul introduces no migration.
+Render builds the server workspace, listens on the assigned port and serves `/health`. Supply the exact HTTPS frontend origin in `WEB_ORIGIN`, the matching Supabase URL and server secret. Use a single live instance. A rolling restart can interrupt sockets and clears the music queue. PostgreSQL recovery requires the complete migration chain. The room default rename adds a new migration; inspect [production instructions](production.md) before any database change.
 
 ## Connectivity checklist
 

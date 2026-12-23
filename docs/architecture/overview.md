@@ -26,14 +26,14 @@ flowchart LR
 
 ## Ownership
 
-| Change | Authority | What survives a restart |
-| --- | --- | --- |
-| Room admission, lease, host | PostgreSQL through the room service | Unexpired rows, subject to lease reconciliation |
-| Video, captions and timeline | Node orders commands and saves versioned snapshots | Selected metadata, timeline and revisions |
-| Online status, media readiness | Current sockets and reported decoder state | Rejoin and report again |
-| Music queue and listening clock | Server process and persistent-room music JSON | Temporary queues reset. Persistent rooms restore tracks, ordering, position and repeat mode |
-| Transfer consent and verified ranges | Each browser, scoped to room and identity | Local manifests and blocks while retained |
-| Volume, decoder, subtitle rendering | Browser | Preferences where stored. File handles must be restored separately |
+| Change                               | Authority                                          | What survives a restart                                                                     |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Room admission, lease, host          | PostgreSQL through the room service                | Unexpired rows, subject to lease reconciliation                                             |
+| Video, captions and timeline         | Node orders commands and saves versioned snapshots | Selected metadata, timeline and revisions                                                   |
+| Online status, media readiness       | Current sockets and reported decoder state         | Rejoin and report again                                                                     |
+| Music queue and listening clock      | Server process and persistent-room music JSON      | Temporary queues reset. Persistent rooms restore tracks, ordering, position and repeat mode |
+| Transfer consent and verified ranges | Each browser, scoped to room and identity          | Local manifests and blocks while retained                                                   |
+| Volume, decoder, subtitle rendering  | Browser                                            | Preferences where stored. File handles must be restored separately                          |
 
 [App.tsx](../../apps/web/src/App.tsx) owns routing and the joined socket. The [entry hook](../../apps/web/src/features/rooms/connection.ts) imports authentication on demand. Watch stays mounted behind Music. A single music controller can render into the room outlet. The [transfer provider](../../apps/web/src/features/transfers/integration.tsx) keys its manager by room and user, allowing the socket to change independently. A transfer finishing never issues a play command.
 

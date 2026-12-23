@@ -3,11 +3,7 @@ import { randomUUID, createHmac } from 'node:crypto'
 import { Server } from 'socket.io'
 import { io, type Socket } from 'socket.io-client'
 import { expect, it, vi } from 'vitest'
-import type {
-  RoomSnapshot,
-  PrivateSignal,
-  FeatureAck,
-} from '@foyer/contracts'
+import type { RoomSnapshot, PrivateSignal, FeatureAck } from '@foyer/contracts'
 import { iceProvider, registerTransfers } from './transfers.js'
 
 it('issues time-limited relay credentials without exposing the permanent key', async () => {

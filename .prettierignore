@@ -1,0 +1,11 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+playwright-report/
+test-results/
+supabase/.temp/
+supabase/.branches/
+docs/learning/
+apps/web/src/components/ui/PixelBlast.LICENSE.md

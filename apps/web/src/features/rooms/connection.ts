@@ -3,6 +3,20 @@ import type { RoomAck, ClientToServerEvents } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { isUnavailable } from '../../lib/invite'
 
+export const socketRateLimitRetryMs = 60_000
+export const socketRateLimitMessage =
+  'Connection is rate-limited. Foyer will reconnect in about a minute; retry your room action after that.'
+
+export function scheduleRateLimitReconnect(
+  socket: RoomSocket,
+  onRetry: () => void = () => undefined,
+) {
+  return window.setTimeout(() => {
+    onRetry()
+    if (!socket.connected) socket.connect()
+  }, socketRateLimitRetryMs)
+}
+
 export function useIdentity(enabled: boolean) {
   const [identity, setIdentity] = useState<{
     userId: string
@@ -65,6 +79,10 @@ function waitForConnection(socket: RoomSocket, signal: AbortSignal) {
     const connected = () => finish()
     const cancel = () => finish('Room request cancelled.')
     const failed = (error: Error) => {
+      if (error.message === 'RATE_LIMITED') {
+        finish(socketRateLimitMessage)
+        return
+      }
       if (!socket.active)
         finish(
           error.message === 'UNAUTHENTICATED'

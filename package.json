@@ -13,7 +13,7 @@
     "packages/contracts"
   ],
   "scripts": {
-    "db:local:start": "supabase start --network-id afterhours-local",
+    "db:local:start": "supabase start --network-id foyer-local",
     "db:local:stop": "supabase stop",
     "test:e2e:local": "node --import tsx e2e/run-local.ts",
     "test:e2e": "npm run build --workspace @foyer/contracts && playwright test",
@@ -40,7 +40,7 @@
     "build:check": "VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=build-only-placeholder VITE_SOCKET_URL=https://api.example.invalid npm run build",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run typecheck:e2e && npm test && npm run build:check && npm run docs:check && npm run test:e2e",
     "docs:check": "npm exec --yes --ignore-scripts --package=mermaid@11.12.2 -- node scripts/check-docs.mjs",
-    "format:check": "prettier --check package.json playwright.config.ts scripts e2e/capture.demo.ts e2e/fixture-dev.ts apps/web/src/features/rooms apps/web/src/features/transfers apps/web/src/features/landing apps/server/src/realtime/rate-limit*.ts"
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

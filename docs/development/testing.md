@@ -7,20 +7,20 @@ npx playwright install chromium
 npm run verify
 ```
 
-| Command | Coverage |
-| --- | --- |
-| `npm run format:check` | Prettier on the paths listed in [package.json](../../package.json), including room entry, landing, transfers and new tooling. Legacy files are outside this gate. |
-| `npm run lint` | ESLint across the workspaces |
-| `npm run typecheck` and `npm run typecheck:e2e` | Strict application, contracts and browser harness builds |
-| `npm test` | Vitest, including real socket integrations and worker protocol cases |
-| `npm run test:integration` | Server workspace subset, including [playback](../../apps/server/src/realtime/playback.test.ts) and [private signaling](../../apps/server/src/realtime/transfers.test.ts) |
-| `npm run build:check` | Production compilation with inert HTTPS settings. Never publish that output. |
-| `npm run docs:check` | Relative Markdown and HTML paths, simple heading fragments and Mermaid rendering using Chromium and pinned Mermaid from npm cache. External link availability is separate. |
-| `npm run test:database` | Create an isolated PostgreSQL cluster, apply every migration and run [durable room assertions](../../supabase/tests/durable.sql). Requires local PostgreSQL binaries on PATH. |
-| `npm run benchmark:progressive` | Two real Chromium peers, delayed disk writes, interrupted transport, a missing-range seek, exact export and a separate paced channel. See [measurements](measurements.md). |
-| `npm run test:e2e` | Chromium, real application and loopback fixture with serial tests. No hosted keys needed. |
-| `npm run test:e2e:local` | Alternate run against isolated local Supabase including [database checks](../../e2e/database.spec.ts) |
-| `npm run demo:capture` | Overwrite the [gallery](../demo.md) with new captures. Requires FFmpeg with libx264. |
+| Command                                         | Coverage                                                                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run format:check`                          | Prettier across the repository, respecting `.gitignore`.                                                                                                                      |
+| `npm run lint`                                  | ESLint across the workspaces                                                                                                                                                  |
+| `npm run typecheck` and `npm run typecheck:e2e` | Strict application, contracts and browser harness builds                                                                                                                      |
+| `npm test`                                      | Vitest, including real socket integrations and worker protocol cases                                                                                                          |
+| `npm run test:integration`                      | Server workspace subset, including [playback](../../apps/server/src/realtime/playback.test.ts) and [private signaling](../../apps/server/src/realtime/transfers.test.ts)      |
+| `npm run build:check`                           | Production compilation with inert HTTPS settings. Never publish that output.                                                                                                  |
+| `npm run docs:check`                            | Relative Markdown and HTML paths, simple heading fragments and Mermaid rendering using Chromium and pinned Mermaid from npm cache. External link availability is separate.    |
+| `npm run test:database`                         | Create an isolated PostgreSQL cluster, apply every migration and run [durable room assertions](../../supabase/tests/durable.sql). Requires local PostgreSQL binaries on PATH. |
+| `npm run benchmark:progressive`                 | Two real Chromium peers, delayed disk writes, interrupted transport, a missing-range seek, exact export and a separate paced channel. See [measurements](measurements.md).    |
+| `npm run test:e2e`                              | Chromium, real application and loopback fixture with serial tests. No hosted keys needed.                                                                                     |
+| `npm run test:e2e:local`                        | Alternate run against isolated local Supabase including [database checks](../../e2e/database.spec.ts)                                                                         |
+| `npm run demo:capture`                          | Overwrite the [gallery](../demo.md) with new captures. Requires FFmpeg with libx264.                                                                                          |
 
 The [browser suite](../../e2e) uses generated fixtures. Watch tests cover admission, a fourth participant, host changes, cinema and fullscreen, stale replies, autoplay rejection, rapid commands, local stalls and backend termination. Engine tests exercise real decoders and selected capability failures. The [transfer suite](../../e2e/transfers.spec.ts) tests wrong originals, modified disk blocks, quota errors, fresh browser profiles, sender/receiver refresh, channel failure, export and playback. Closing an actual RTCDataChannel and counting new channel opens demonstrates transport interruption. Socket-only tests kill or disconnect the server independently.
 

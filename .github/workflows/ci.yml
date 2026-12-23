@@ -12,7 +12,8 @@ jobs:
           node-version: 22.23.4
           cache: npm
       - run: npm ci
-      - run: npm run format:check
+      - name: Check formatting across the repository
+        run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

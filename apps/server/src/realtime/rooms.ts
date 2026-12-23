@@ -23,7 +23,12 @@ import {
 import { musicStore } from '../services/music-state.js'
 import { clearPlaybackRoom, resetPlaybackMember } from './playback.js'
 
-type AuthData = { userId: string; username?: string; activeRoom?: string }
+type AuthData = {
+  userId: string
+  username?: string
+  activeRoom?: string
+  rateLimitIp?: string
+}
 type RoomSocket = Socket<
   ClientToServerEvents,
   ServerToClientEvents,
@@ -32,7 +37,17 @@ type RoomSocket = Socket<
 >
 const socketsByMember = new Map<string, Set<string>>()
 const allowOperation = operationLimit(30)
+const allowRoomCreateByIp = operationLimit(30)
+const allowRoomJoinByIp = operationLimit(90)
+const allowInvalidRoomRequestByIp = operationLimit(10)
 const key = (roomId: string, userId: string) => `${roomId}:${userId}`
+const rateLimited = (): RoomAck => ({
+  ok: false,
+  error: {
+    code: 'RATE_LIMITED',
+    message: 'Too many room actions. Wait a moment and try again.',
+  },
+})
 function remember(roomId: string, socket: RoomSocket) {
   const k = key(roomId, socket.data.userId)
   const members = socketsByMember.get(k) ?? new Set<string>()
@@ -219,19 +234,16 @@ export function registerRoomEvents(
     })
     s.on('room:create', async (input, ack) => {
       if (typeof ack !== 'function') return
-      if (!allowOperation(s.data.userId))
-        return ack({
-          ok: false,
-          error: {
-            code: 'RATE_LIMITED',
-            message: 'Too many room actions. Wait a moment and try again.',
-          },
-        })
+      const ip = String(s.data.rateLimitIp ?? 'peer:unknown')
+      if (!allowOperation(s.data.userId) || !allowRoomCreateByIp(ip))
+        return ack(rateLimited())
       const parsed = roomCreateSchema.safeParse(input)
-      if (!parsed.success)
+      if (!parsed.success) {
+        if (!allowInvalidRoomRequestByIp(ip)) return ack(rateLimited())
         return ack(
           fail(new RoomServiceError('INVALID_USERNAME', 'INVALID_USERNAME')),
         )
+      }
       try {
         const room = await roomManagement.create(s.data.userId, parsed.data)
         if (!s.connected) return
@@ -249,16 +261,12 @@ export function registerRoomEvents(
     })
     s.on('room:join', async (input, ack) => {
       if (typeof ack !== 'function') return
-      if (!allowOperation(s.data.userId))
-        return ack({
-          ok: false,
-          error: {
-            code: 'RATE_LIMITED',
-            message: 'Too many room actions. Wait a moment and try again.',
-          },
-        })
+      const ip = String(s.data.rateLimitIp ?? 'peer:unknown')
+      if (!allowOperation(s.data.userId) || !allowRoomJoinByIp(ip))
+        return ack(rateLimited())
       const parsed = roomJoinSchema.safeParse(input)
-      if (!parsed.success)
+      if (!parsed.success) {
+        if (!allowInvalidRoomRequestByIp(ip)) return ack(rateLimited())
         return ack(
           fail(
             new RoomServiceError(
@@ -271,6 +279,7 @@ export function registerRoomEvents(
             ),
           ),
         )
+      }
       try {
         const room = await roomManagement.join(
           s.data.userId,

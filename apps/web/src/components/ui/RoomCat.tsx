@@ -28,7 +28,10 @@ const HOLD_PET_MS = 260
 const clamp = (p: Point): Point => ({
   x: Math.max(
     EDGE_MARGIN,
-    Math.min(Math.max(EDGE_MARGIN, window.innerWidth - CAT_SIZE - EDGE_MARGIN), p.x),
+    Math.min(
+      Math.max(EDGE_MARGIN, window.innerWidth - CAT_SIZE - EDGE_MARGIN),
+      p.x,
+    ),
   ),
   y: Math.max(
     EDGE_MARGIN,
@@ -279,7 +282,11 @@ export default function RoomCat({
         }
 
         const musicSpot = findMusicFocalPoint()
-        if (musicSpot && poseRef.current !== 'happy' && poseRef.current !== 'held') {
+        if (
+          musicSpot &&
+          poseRef.current !== 'happy' &&
+          poseRef.current !== 'held'
+        ) {
           setGaze(musicSpot.x, musicSpot.y)
         }
 
@@ -308,8 +315,7 @@ export default function RoomCat({
           updatePose(next)
 
           if (next === 'looking') {
-            const lx =
-              posRef.current.x + (Math.random() > 0.5 ? 160 : -160)
+            const lx = posRef.current.x + (Math.random() > 0.5 ? 160 : -160)
             const ly = posRef.current.y + (Math.random() - 0.5) * 90
             setFacing(lx < posRef.current.x ? -1 : 1)
             setGaze(lx, ly)
@@ -583,10 +589,7 @@ export default function RoomCat({
             <g className="cat-sprite">
               {/* Articulated tail */}
               <g className="cat-tail">
-                <path
-                  d="M21 25h3v-2h2v-5h2v-3h-2v2h-2v4h-3z"
-                  fill="#242925"
-                />
+                <path d="M21 25h3v-2h2v-5h2v-3h-2v2h-2v4h-3z" fill="#242925" />
                 <path d="M22 24h2v-2h2v-4h1v-2h-1v1h-2v5h-2z" fill="#0d0f0e" />
                 <rect x="26" y="15" width="1" height="1" fill="#e8e7df" />
               </g>
@@ -594,43 +597,49 @@ export default function RoomCat({
               {/* Main black tuxedo torso + subtle charcoal rim for dark-surface contrast */}
               <g className="cat-body">
                 {/* Back & flanks rim */}
-                <path
-                  d="M8 17h14v11H8z"
-                  fill="#222724"
-                />
-                <path
-                  d="M9 18h12v10H9z"
-                  fill="#0d0f0e"
-                />
+                <path d="M8 17h14v11H8z" fill="#222724" />
+                <path d="M9 18h12v10H9z" fill="#0d0f0e" />
                 {/* Subtle shoulder & haunch highlight */}
                 <path d="M18 19h2v4h-2z" fill="#171b18" />
 
                 {/* White tuxedo chest bib */}
-                <path
-                  d="M11 19h5v6h-1v2h-3v-2h-1z"
-                  fill="#eceae0"
-                />
+                <path d="M11 19h5v6h-1v2h-3v-2h-1z" fill="#eceae0" />
 
                 {/* Back paws (white mittens) */}
-                <rect className="cat-leg-back" x="18" y="27" width="4" height="2" fill="#eceae0" />
+                <rect
+                  className="cat-leg-back"
+                  x="18"
+                  y="27"
+                  width="4"
+                  height="2"
+                  fill="#eceae0"
+                />
                 {/* Front left paw */}
-                <rect className="cat-leg-front-a" x="9" y="27" width="3" height="2" fill="#eceae0" />
+                <rect
+                  className="cat-leg-front-a"
+                  x="9"
+                  y="27"
+                  width="3"
+                  height="2"
+                  fill="#eceae0"
+                />
                 {/* Front right / grooming / pawing paw */}
-                <rect className="cat-leg-front-b" x="14" y="27" width="3" height="2" fill="#eceae0" />
+                <rect
+                  className="cat-leg-front-b"
+                  x="14"
+                  y="27"
+                  width="3"
+                  height="2"
+                  fill="#eceae0"
+                />
               </g>
 
               {/* Articulated head */}
               <g className="cat-head">
                 {/* Head outline rim */}
-                <path
-                  d="M7 7h3v2h8V7h3v8h1v4H6v-4h1z"
-                  fill="#242925"
-                />
+                <path d="M7 7h3v2h8V7h3v8h1v4H6v-4h1z" fill="#242925" />
                 {/* Head black base */}
-                <path
-                  d="M8 8h2v2h8V8h2v7h1v3H7v-3h1z"
-                  fill="#0d0f0e"
-                />
+                <path d="M8 8h2v2h8V8h2v7h1v3H7v-3h1z" fill="#0d0f0e" />
                 {/* Left & right ear tips (twitchable) */}
                 <g className="cat-ear-left">
                   <rect x="7" y="6" width="2" height="3" fill="#242925" />
@@ -644,10 +653,7 @@ export default function RoomCat({
                 </g>
 
                 {/* White tuxedo inverted-V face blaze & cheeks */}
-                <path
-                  d="M13 13h2v2h2v1h3v2H8v-2h3v-1h2z"
-                  fill="#eceae0"
-                />
+                <path d="M13 13h2v2h2v1h3v2H8v-2h3v-1h2z" fill="#eceae0" />
 
                 {/* Open expressive eyes */}
                 <g className="cat-eyes">
@@ -670,8 +676,22 @@ export default function RoomCat({
                   <rect x="9" y="13" width="3" height="1" fill="#d4e58b" />
                   <rect x="16" y="13" width="3" height="1" fill="#d4e58b" />
                   {/* Subtle cheek blush */}
-                  <rect x="8" y="15" width="2" height="1" fill="#c795a0" opacity="0.7" />
-                  <rect x="18" y="15" width="2" height="1" fill="#c795a0" opacity="0.7" />
+                  <rect
+                    x="8"
+                    y="15"
+                    width="2"
+                    height="1"
+                    fill="#c795a0"
+                    opacity="0.7"
+                  />
+                  <rect
+                    x="18"
+                    y="15"
+                    width="2"
+                    height="1"
+                    fill="#c795a0"
+                    opacity="0.7"
+                  />
                 </g>
 
                 {/* Closed relaxed / sleeping / blinking eyes */}
@@ -697,10 +717,7 @@ export default function RoomCat({
 
             {/* Floating pixel heart on petting */}
             <g className="cat-heart">
-              <path
-                d="M23 5h1v1h1V5h1v2h-1v1h-1V7h-1z"
-                fill="var(--accent)"
-              />
+              <path d="M23 5h1v1h1V5h1v2h-1v1h-1V7h-1z" fill="var(--accent)" />
             </g>
           </svg>
         </button>

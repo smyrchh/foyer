@@ -1,7 +1,7 @@
 // Local development only. Anonymous rate limit supports isolated browser test identities.
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
-  "project_id": "afterhours-local",
+  "project_id": "foyer-local",
   "api": {
     "enabled": true,
     "port": 54321,

@@ -6,13 +6,13 @@
 
 **Watch a local film or listen to music together, in rooms of up to three.**
 
-[Open Foyer](https://afterhours-4uv.pages.dev/) · [Watch the MP4](docs/assets/together.mp4) · [Take the tour](docs/demo.md) · [Engineering notes](docs/README.md)
+[Open Foyer](https://foyer-bt0.pages.dev/) · [Watch the MP4](docs/assets/together.mp4) · [Take the tour](docs/demo.md) · [Engineering notes](docs/README.md)
 
 [![GitHub Actions CI workflow](docs/assets/ci.svg)](.github/workflows/ci.yml)
 
 [![Two independent Chromium sessions playing the Tokyo train clip. Rin seeks and Kai follows.](docs/assets/together.gif)](docs/demo.md)
 
-*Two browsers, two decoders. The host seeks halfway through this six-second capture.*
+_Two browsers, two decoders. The host seeks halfway through this six-second capture._
 
 </div>
 
@@ -20,12 +20,12 @@ If you both have the same file, there’s no reason to stream someone’s screen
 
 ## Inside a room
 
-| | What you can do |
-| --- | --- |
-| [Watch](docs/assets/watch.jpg) | Host, shared and custom permission presets control playback. Everyone gets their own volume, captions, focus mode and supported audio tracks. |
-| [Share](docs/assets/sharing.jpg) | Offer a film, external subtitles, a queue track or another file to one person or everyone present. Pause and recover interrupted transfers. Save or prepare a verified copy. |
-| Listen | Build a queue together. Match local tracks by content. Switch back to Watch while the mini-player and transfers stay mounted. |
-| [Reconnect](docs/assets/recovery.jpg) | Rejoin an active room, recover its video position and check local drift in Sync insights. Persistent rooms save the queue, membership and a paused position when empty. |
+|                                       | What you can do                                                                                                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Watch](docs/assets/watch.jpg)        | Host, shared and custom permission presets control playback. Everyone gets their own volume, captions, focus mode and supported audio tracks.                                |
+| [Share](docs/assets/sharing.jpg)      | Offer a film, external subtitles, a queue track or another file to one person or everyone present. Pause and recover interrupted transfers. Save or prepare a verified copy. |
+| Listen                                | Build a queue together. Match local tracks by content. Switch back to Watch while the mini-player and transfers stay mounted.                                                |
+| [Reconnect](docs/assets/recovery.jpg) | Rejoin an active room, recover its video position and check local drift in Sync insights. Persistent rooms save the queue, membership and a paused position when empty.      |
 
 The public preview uses one local timeline. The recording above uses two isolated sessions, the real socket server, local Auth/RPC fixtures and an accepted WebRTC transfer. [Capture details and footage credit](docs/demo.md).
 
@@ -34,7 +34,7 @@ The public preview uses one local timeline. The recording above uses two isolate
 Use Node **22.23.4** and npm **10 or 11** in a POSIX shell.
 
 ```sh
-git clone https://github.com/smyrchh/afterhours.git foyer
+git clone https://github.com/smyrchh/foyer.git
 cd foyer
 npm ci
 npm run dev:fixture
@@ -77,14 +77,14 @@ flowchart LR
 
 ## What plays
 
-| Input | Typical path and limits |
-| --- | --- |
-| MP4 with H.264 and AAC | Native playback when supported. Profile, device and browser matter. |
-| WebM with VP8, VP9 or AV1 and Vorbis or Opus | Native playback or compatible WebM fragments where available. |
-| MKV with H.264 and AAC | Native if supported, otherwise local remux to fragmented MP4 with Media Source Extensions. |
-| Other video and audio combinations | Capability-dependent. Selected AC-3/E-AC-3 audio can use an optional decoder. WebCodecs conversion needs suitable decoders, encoders and output. Unsupported combinations can fail. |
-| SRT, WebVTT and Matroska UTF-8 text | Local native captions. Use external text for image-based or styled subtitles. |
-| MP3, WAV, M4A, AAC, Ogg and FLAC | Music playback depends on browser decoding. |
+| Input                                        | Typical path and limits                                                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MP4 with H.264 and AAC                       | Native playback when supported. Profile, device and browser matter.                                                                                                                 |
+| WebM with VP8, VP9 or AV1 and Vorbis or Opus | Native playback or compatible WebM fragments where available.                                                                                                                       |
+| MKV with H.264 and AAC                       | Native if supported, otherwise local remux to fragmented MP4 with Media Source Extensions.                                                                                          |
+| Other video and audio combinations           | Capability-dependent. Selected AC-3/E-AC-3 audio can use an optional decoder. WebCodecs conversion needs suitable decoders, encoders and output. Unsupported combinations can fail. |
+| SRT, WebVTT and Matroska UTF-8 text          | Local native captions. Use external text for image-based or styled subtitles.                                                                                                       |
+| MP3, WAV, M4A, AAC, Ogg and FLAC             | Music playback depends on browser decoding.                                                                                                                                         |
 
 A file extension describes the wrapper. It cannot guarantee support for the streams inside. [Compatibility notes](docs/MEDIA_ENGINE.md)
 
@@ -117,6 +117,6 @@ scripts/                 documentation validation
 
 **Experimental** — [watch while downloading](docs/architecture/progressive.md) for fast-start H.264/AAC MP4 on desktop Chromium. Other combinations use complete downloads.
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [Full documentation](docs/README.md)
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Changes](CHANGELOG.md) · [Full documentation](docs/README.md)
 
-No project-wide license has been selected. Third-party code and media retain their own terms.
+Foyer is licensed under MIT. Third-party code, fonts and media retain their own terms.

@@ -14,15 +14,15 @@ The Watch room has one timeline and a separate media pipeline on each device. Th
 
 ## Compatibility boundaries
 
-| Input or capability | Strategy |
-| --- | --- |
-| Browser-playable single-audio or silent MP4/WebM, native MKV passing probe | Direct |
-| H.264 + AAC in Matroska without native container playback | Copy to fragmented MP4 if MSE supports the combination |
-| VP8/VP9/AV1 with Vorbis/Opus | Prefer append-only WebM when supported |
-| H.264 + AC-3 or E-AC-3 | Copy both when possible. Otherwise decode selected audio, optionally load @mediabunny/ac3, encode AAC or Opus at 48 kHz if available |
-| Decodable video without a usable output combination | Try AVC or VP9 at source dimensions. Prefer copying compatible audio |
-| No suitable decoder, encoder or output | Explain the unsupported combination. Try a different track, browser, or locally converted copy |
-| No streaming path, compatible single-audio MKV | Legacy copy-only OPFS fallback can require space for a full local copy and a wait before playing |
+| Input or capability                                                        | Strategy                                                                                                                             |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Browser-playable single-audio or silent MP4/WebM, native MKV passing probe | Direct                                                                                                                               |
+| H.264 + AAC in Matroska without native container playback                  | Copy to fragmented MP4 if MSE supports the combination                                                                               |
+| VP8/VP9/AV1 with Vorbis/Opus                                               | Prefer append-only WebM when supported                                                                                               |
+| H.264 + AC-3 or E-AC-3                                                     | Copy both when possible. Otherwise decode selected audio, optionally load @mediabunny/ac3, encode AAC or Opus at 48 kHz if available |
+| Decodable video without a usable output combination                        | Try AVC or VP9 at source dimensions. Prefer copying compatible audio                                                                 |
+| No suitable decoder, encoder or output                                     | Explain the unsupported combination. Try a different track, browser, or locally converted copy                                       |
+| No streaming path, compatible single-audio MKV                             | Legacy copy-only OPFS fallback can require space for a full local copy and a wait before playing                                     |
 
 Only the combinations in the testing section have automated browser evidence. Browser support can vary by build, OS, profile, bit depth, channel count and hardware. MIME probes are preliminary. Codec initialization and actual decoding can still fail. HTTPS or localhost is needed for WebCodecs and secure hashing. The optional audio extension uses WASM and a nested worker. Restrictive CSPs may prevent this. The decoder is loaded in the worker on demand. No P2P transport, URL conversion, upload service or database migration is involved.
 
