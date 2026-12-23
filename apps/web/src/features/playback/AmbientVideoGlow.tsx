@@ -50,12 +50,7 @@ export default function AmbientVideoGlow({
     let timer: number | undefined
 
     const sample = () => {
-      if (
-        !el ||
-        el.readyState < 2 ||
-        document.hidden ||
-        !glow.current
-      ) {
+      if (!el || el.readyState < 2 || document.hidden || !glow.current) {
         return
       }
       try {
