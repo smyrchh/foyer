@@ -1,3 +1,4 @@
+import ErrorBoundary from './components/ui/ErrorBoundary'
 import { TransferProvider } from './features/transfers/integration'
 import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import {
@@ -272,7 +273,9 @@ function SessionRoutes() {
     <TransferProvider room={room} socket={socket} self={identity?.userId}>
       {!activeRoom && !room && (
         <Suspense fallback={null}>
-          <AppBackground profile="landing" />
+          <ErrorBoundary feature="Background">
+            <AppBackground profile="landing" />
+          </ErrorBoundary>
         </Suspense>
       )}
       <Routes>
@@ -289,18 +292,20 @@ function SessionRoutes() {
         <Route
           path="/"
           element={
-            <LandingPage
-              auth={auth}
-              startEntry={() => setEntering(true)}
-              socket={socket}
-              onToggleSlot={setCatToggleSlot}
-              onJoined={(r) => {
-                setRestoring(false)
-                setError('')
-                setRoom(r)
-                setActiveId(r.roomId)
-              }}
-            />
+            <ErrorBoundary feature="Room view">
+              <LandingPage
+                auth={auth}
+                startEntry={() => setEntering(true)}
+                socket={socket}
+                onToggleSlot={setCatToggleSlot}
+                onJoined={(r) => {
+                  setRestoring(false)
+                  setError('')
+                  setRoom(r)
+                  setActiveId(r.roomId)
+                }}
+              />
+            </ErrorBoundary>
           }
         />
         <Route
@@ -357,17 +362,21 @@ function SessionRoutes() {
                       </p>
                     ) : activeRoom ? (
                       <>
-                        <RoomHeader
+                        <ErrorBoundary
+                          feature="Room controls"
                           key={activeRoom.roomId}
-                          room={activeRoom}
-                          socket={socket}
-                          self={identity?.userId}
-                          listening={listening}
-                          connected={connected}
-                          sharing={sharing}
-                          setSharing={setSharing}
-                          leave={leave}
-                        />
+                        >
+                          <RoomHeader
+                            room={activeRoom}
+                            socket={socket}
+                            self={identity?.userId}
+                            listening={listening}
+                            connected={connected}
+                            sharing={sharing}
+                            setSharing={setSharing}
+                            leave={leave}
+                          />
+                        </ErrorBoundary>
                         {socket && identity && (
                           <>
                             <div ref={setMusicOutlet} />
@@ -375,15 +384,19 @@ function SessionRoutes() {
                               <Suspense
                                 fallback={<p role="status">Loading player…</p>}
                               >
-                                <LocalPlaybackRoom
-                                  roomId={roomId}
-                                  userId={identity.userId}
+                                <ErrorBoundary
+                                  feature="Video player"
                                   key={roomId}
-                                  room={activeRoom}
-                                  socket={socket}
-                                  active={!listening}
-                                  roomActions={roomActions}
-                                />
+                                >
+                                  <LocalPlaybackRoom
+                                    roomId={roomId}
+                                    userId={identity.userId}
+                                    room={activeRoom}
+                                    socket={socket}
+                                    active={!listening}
+                                    roomActions={roomActions}
+                                  />
+                                </ErrorBoundary>
                               </Suspense>
                             </div>
                           </>
@@ -450,26 +463,34 @@ function SessionRoutes() {
       </Routes>
       {room && socket && identity && (
         <Suspense fallback={null}>
-          <MusicPlayer
+          <ErrorBoundary
+            feature="Music player"
             key={room.roomId + identity.userId}
-            room={room}
-            socket={socket}
-            userId={identity.userId}
-            outlet={musicOutlet}
-            roomActions={roomActions}
-            compact={!activeRoom || !listening}
-            connected={connected}
-          />
+          >
+            <MusicPlayer
+              room={room}
+              socket={socket}
+              userId={identity.userId}
+              outlet={musicOutlet}
+              roomActions={roomActions}
+              compact={!activeRoom || !listening}
+              connected={connected}
+            />
+          </ErrorBoundary>
         </Suspense>
       )}
-      <RoomCat toggleOutlet={catToggleSlot} />
+      <ErrorBoundary feature="Room Cat">
+        <RoomCat toggleOutlet={catToggleSlot} />
+      </ErrorBoundary>
     </TransferProvider>
   )
 }
 export default function App() {
   return (
-    <BrowserRouter>
-      <SessionRoutes />
-    </BrowserRouter>
+    <ErrorBoundary feature="Foyer">
+      <BrowserRouter>
+        <SessionRoutes />
+      </BrowserRouter>
+    </ErrorBoundary>
   )
 }

@@ -1,3 +1,4 @@
+import ErrorBoundary from '../../components/ui/ErrorBoundary'
 import { Settings2 } from 'lucide-react'
 import { can } from '@foyer/contracts'
 import Library from '../transfers/Library'
@@ -95,7 +96,9 @@ export default function RoomHeader({
           </p>
         </Panel>
       )}
-      <Library self={self} />
+      <ErrorBoundary feature="Device library">
+        <Library self={self} />
+      </ErrorBoundary>
       <KeycapButton
         className="transfer-toggle"
         aria-label="Room settings"
@@ -111,7 +114,9 @@ export default function RoomHeader({
           close={() => configure(false)}
         />
       )}
-      <Transfers />
+      <ErrorBoundary feature="File transfers">
+        <Transfers />
+      </ErrorBoundary>
       {invite && (
         <>
           <KeycapButton
