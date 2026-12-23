@@ -7,10 +7,7 @@ import type {
   ServerToClientEvents,
   SubtitleState,
 } from '@foyer/contracts'
-import {
-  subtitleReadySchema,
-  subtitleSelectSchema,
-} from '@foyer/contracts'
+import { subtitleReadySchema, subtitleSelectSchema } from '@foyer/contracts'
 import type { Server, Socket } from 'socket.io'
 import {
   subtitleStateStore,

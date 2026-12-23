@@ -12,6 +12,7 @@ import { registerMusicEvents } from './realtime/music.js'
 import { registerRoomEvents } from './realtime/rooms.js'
 import { registerPlaybackEvents } from './realtime/playback.js'
 import { registerSubtitleEvents } from './realtime/subtitles.js'
+import { clientRateLimitKey, operationLimit } from './realtime/rate-limit.js'
 const server = createServer(createApp())
 // Allow a full queue batch with JSON-escaped labels. File signaling has a
 // smaller limit of its own, enforced before any membership query.
@@ -19,11 +20,21 @@ const io = new Server(server, {
   maxHttpBufferSize: 192 * 1024,
   cors: { origin: env.webOrigins },
 })
+const allowSocketByIp = operationLimit(60, 8192)
+const allowSocketByUser = operationLimit(60, 8192)
 io.use(async (socket, next) => {
+  const ipKey = clientRateLimitKey(
+    socket.handshake.headers,
+    socket.handshake.address,
+    env.nodeEnvironment === 'production',
+  )
+  if (!allowSocketByIp(ipKey)) return next(new Error('RATE_LIMITED'))
+  socket.data.rateLimitIp = ipKey
   const token = socket.handshake.auth?.token
   if (typeof token !== 'string') return next(new Error('UNAUTHENTICATED'))
   const { data, error } = await supabaseAdmin.auth.getUser(token)
   if (error || !data.user) return next(new Error('UNAUTHENTICATED'))
+  if (!allowSocketByUser(data.user.id)) return next(new Error('RATE_LIMITED'))
   socket.data.userId = data.user.id
   // Read expiry only after Auth has validated this exact token.
   if (token.split('.').length === 3) {
