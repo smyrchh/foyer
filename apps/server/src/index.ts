@@ -1,3 +1,4 @@
+import { startTurnMonitor } from './services/turn-monitor.js'
 import { iceProvider, registerTransfers } from './realtime/transfers.js'
 import { PlaybackRecovery } from './services/playback-recovery.js'
 import { playbackStateStore } from './realtime/playback.js'
@@ -70,11 +71,14 @@ io.on('connection', (socket) => {
   socket.once('disconnect', () => clearTimeout(timeout))
 })
 registerRoomEvents(io)
+const ice = iceProvider(process.env)
+const turnMonitor = startTurnMonitor(process.env)
 registerTransfers(
   io,
   roomManagement.snapshot,
-  iceProvider(process.env),
+  ice,
   roomManagement.manage,
+  turnMonitor.completed,
 )
 registerMusicEvents(
   io,
@@ -116,6 +120,7 @@ function shutdown(signal: NodeJS.Signals) {
   forceExit.unref()
 
   io.close(() => {
+    turnMonitor.stop()
     clearTimeout(forceExit)
     process.exit(0)
   })
@@ -125,6 +130,7 @@ process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
 server.on('error', (error: NodeJS.ErrnoException) => {
+  turnMonitor.stop()
   if (error.code === 'EADDRINUSE') {
     console.error(
       `Port ${env.port} is already in use. Stop the existing Foyer server or set PORT to a free port.`,
