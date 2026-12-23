@@ -127,11 +127,16 @@ export class Signaling {
     this.clock = window.setInterval(this.tick, 1000)
     this.rejoin()
   }
-  reportCompletion(transferId: string, route: TransferRoute['route']) {
+  reportCompletion(
+    transferId: string,
+    token: string,
+    route: TransferRoute['route'],
+  ) {
     if (this.socket?.connected)
       this.socket.volatile.emit('transfer:route', {
         ...this.lease,
         transferId,
+        token,
         route,
       })
   }

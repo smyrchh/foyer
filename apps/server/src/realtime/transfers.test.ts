@@ -125,8 +125,7 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     s.join(roomId)
   })
   const provideIce = vi.fn(iceProvider({}))
-  const completed = vi.fn()
-  registerTransfers(server, async () => room, provideIce, undefined, completed)
+  registerTransfers(server, async () => room, provideIce)
   const sockets: Socket[] = []
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
   try {
@@ -215,42 +214,6 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     }
     expect((await request(2, 'signal', offer)).ok).toBe(false)
     delete room.grants
-    // A report is optional, never forwarded, and only valid on the receiver's
-    // socket after an authorized acceptance. A subsequent ACK drains events.
-    const report = {
-      roomId,
-      session: sessions[1],
-      transferId: randomUUID(),
-      route: 'relayed',
-    }
-    sockets[1].emit('transfer:route', report)
-    const accept = {
-      ...signal,
-      session: sessions[1],
-      to: users[0],
-      target: sessions[0],
-      body: {
-        type: 'accept',
-        transferId: report.transferId,
-        token: randomUUID(),
-      },
-    }
-    expect((await request(1, 'signal', accept)).ok).toBe(true)
-    expect(completed).not.toHaveBeenCalled()
-    for (const patch of [
-      { route: 'invalid' },
-      { session: randomUUID() },
-      { roomId: randomUUID() },
-      { extra: 'bad' },
-      { transferId: randomUUID() },
-    ])
-      sockets[1].emit('transfer:route', { ...report, ...patch })
-    sockets[1].emit('transfer:route', report)
-    sockets[1].emit('transfer:route', { ...report, route: 'direct' })
-    expect((await request(1, 'signal', { ...accept, sequence: 2 })).ok).toBe(
-      true,
-    )
-    expect(completed.mock.calls).toEqual([['relayed']])
     const ice = () => request(0, 'ice', { roomId, session: sessions[0] })
     // The denied solo request above also counts against the rate limit.
     for (let i = 0; i < 11; i++) expect((await ice()).ok).toBe(true)
@@ -284,5 +247,99 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
   } finally {
     sockets.forEach((s) => s.close())
     await server.close()
+  }
+})
+
+it('counts each valid receiver route once after its exact transfer token is accepted', async () => {
+  const http = createServer()
+  const server = new Server(http)
+  const roomId = randomUUID()
+  const users = [randomUUID(), randomUUID()]
+  const sessions = [randomUUID(), randomUUID()]
+  const room: RoomSnapshot = {
+    roomId,
+    status: 'open',
+    hostUserId: users[0],
+    participants: users.map((userId, i) => ({
+      userId,
+      username: String(i),
+      online: true,
+      isHost: i === 0,
+    })),
+    maxParticipants: 3,
+  }
+  server.use((socket, next) => {
+    socket.data.userId = users[socket.handshake.auth.index]
+    socket.data.activeRoom = roomId
+    next()
+  })
+  server.on('connection', (socket) => socket.join(roomId))
+  const completion = vi.fn()
+  registerTransfers(
+    server,
+    async () => room,
+    iceProvider({}),
+    undefined,
+    completion,
+  )
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
+  const address = http.address()
+  if (!address || typeof address === 'string')
+    throw new Error('No loopback port')
+  const sockets: Socket[] = []
+  try {
+    for (const [i] of users.entries()) {
+      const socket = io('http://127.0.0.1:' + address.port, {
+        auth: { index: i },
+        forceNew: true,
+      })
+      sockets.push(socket)
+      await new Promise<void>((resolve, reject) =>
+        socket.once('connect', resolve).once('connect_error', reject),
+      )
+      expect(
+        (
+          await socket
+            .timeout(3000)
+            .emitWithAck('transfer:lease', { roomId, session: sessions[i] })
+        ).ok,
+      ).toBe(true)
+    }
+    const report = {
+      roomId,
+      session: sessions[1],
+      transferId: randomUUID(),
+      token: randomUUID(),
+      route: 'relayed' as const,
+    }
+    sockets[1].emit('transfer:route', report)
+    await sockets[1].timeout(3000).emitWithAck('transfer:signal', {
+      roomId,
+      session: sessions[1],
+      to: users[0],
+      target: sessions[0],
+      version: 1,
+      sequence: 1,
+      body: {
+        type: 'accept',
+        transferId: report.transferId,
+        token: report.token,
+      },
+    })
+    for (const invalid of [
+      { ...report, token: randomUUID() },
+      { ...report, session: sessions[0] },
+      { ...report, roomId: randomUUID() },
+      { ...report, route: 'unknown' as const, extra: true },
+    ])
+      sockets[1].emit('transfer:route', invalid)
+    sockets[1].emit('transfer:route', report)
+    sockets[1].emit('transfer:route', { ...report, route: 'direct' as const })
+    await vi.waitFor(() => expect(completion).toHaveBeenCalledTimes(1))
+    expect(completion).toHaveBeenCalledWith('relayed')
+    expect(completion.mock.calls).toEqual([['relayed']])
+  } finally {
+    sockets.forEach((socket) => socket.close())
+    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })

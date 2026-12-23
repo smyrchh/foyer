@@ -314,7 +314,12 @@ export function registerTransfers(
       const current = bound(report.roomId, uid)
       if (current?.socketId !== socket.id || current.session !== report.session)
         return
-      const id = [report.roomId, report.session, report.transferId].join(':')
+      const id = [
+        report.roomId,
+        report.session,
+        report.transferId,
+        report.token,
+      ].join(':')
       if (accepted.get(id) !== 'accepted') return
       accepted.set(id, 'reported')
       onCompletion(report.route)
@@ -366,7 +371,12 @@ export function registerTransfers(
               return ack(denied)
           }
           if (onCompletion && data.body.type === 'accept') {
-            const id = [roomId, session, data.body.transferId].join(':')
+            const id = [
+              roomId,
+              session,
+              data.body.transferId,
+              data.body.token,
+            ].join(':')
             if (!accepted.has(id)) {
               if (accepted.size >= 32)
                 accepted.delete(accepted.keys().next().value!)

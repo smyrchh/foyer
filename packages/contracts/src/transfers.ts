@@ -97,6 +97,7 @@ export const transferLeaseSchema = z
 // Optional, best-effort diagnostics. Keep them out of the peer protocol.
 export const transferRouteSchema = transferLeaseSchema.extend({
   transferId: id,
+  token: id,
   route: z.enum(['direct', 'relayed', 'unknown']),
 })
 export type TransferRoute = z.infer<typeof transferRouteSchema>
