@@ -63,10 +63,21 @@ test('durable snapshots reject concurrent and stale saves and expired rooms', as
       (await client.from('playback_snapshots').select('*')).error?.code,
     ).toBe('42501')
     expect(
-      (await client.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: id })).error
-        ?.code,
+      (
+        await client.rpc('load_playback_snapshot', {
+          p_room_id: roomId,
+          p_user_id: id,
+        })
+      ).error?.code,
     ).toBe('42501')
-    expect((await admin.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: '00000000-0000-4000-8000-000000000099' })).error?.message).toBe('NOT_IN_ROOM')
+    expect(
+      (
+        await admin.rpc('load_playback_snapshot', {
+          p_room_id: roomId,
+          p_user_id: '00000000-0000-4000-8000-000000000099',
+        })
+      ).error?.message,
+    ).toBe('NOT_IN_ROOM')
     expect(
       (
         await admin
@@ -75,11 +86,24 @@ test('durable snapshots reject concurrent and stale saves and expired rooms', as
           .eq('id', roomId)
       ).error,
     ).toBeNull()
-    expect((await admin.rpc('get_room_snapshot', {p_room_id: roomId})).data.status).toBe('expired')
-    expect((await admin.rpc('renew_membership',{p_room_id:roomId,p_user_id:id})).error?.message).toBe('ROOM_EXPIRED')
     expect(
-      (await admin.rpc('load_playback_snapshot', { p_room_id: roomId, p_user_id: id })).error
-        ?.message,
+      (await admin.rpc('get_room_snapshot', { p_room_id: roomId })).data.status,
+    ).toBe('expired')
+    expect(
+      (
+        await admin.rpc('renew_membership', {
+          p_room_id: roomId,
+          p_user_id: id,
+        })
+      ).error?.message,
+    ).toBe('ROOM_EXPIRED')
+    expect(
+      (
+        await admin.rpc('load_playback_snapshot', {
+          p_room_id: roomId,
+          p_user_id: id,
+        })
+      ).error?.message,
     ).toBe('ROOM_EXPIRED')
     expect(
       (await admin.rpc('save_playback_snapshot', { ...args, p_version: 1 }))
@@ -217,11 +241,22 @@ test('expired disconnect lease releases the host seat and explicit last leave cl
       )
       .toBe(false)
     const renewed = await admin.rpc('renew_membership', {
-      p_room_id: roomId, p_user_id: ids[1],
+      p_room_id: roomId,
+      p_user_id: ids[1],
     })
-    expect(renewed.data).toMatchObject({hostUserId: ids[1], participants:[{isHost:true}]})
+    expect(renewed.data).toMatchObject({
+      hostUserId: ids[1],
+      participants: [{ isHost: true }],
+    })
     // Expired leases cannot be revived by a late heartbeat.
-    expect((await admin.rpc('renew_membership', {p_room_id: roomId, p_user_id: ids[0]})).error?.message).toBe('MEMBERSHIP_NOT_FOUND')
+    expect(
+      (
+        await admin.rpc('renew_membership', {
+          p_room_id: roomId,
+          p_user_id: ids[0],
+        })
+      ).error?.message,
+    ).toBe('MEMBERSHIP_NOT_FOUND')
     const late = await admin.rpc('join_room', {
       p_room_id: roomId,
       p_user_id: ids[2],
@@ -237,10 +272,20 @@ test('expired disconnect lease releases the host seat and explicit last leave cl
     expect(transfer.error).toBeNull()
     expect((transfer.data as RoomSnapshot).hostUserId).toBe(ids[2])
     // A cold start longer than all leases must still leave one live host.
-    const expired = await admin.from('room_members').update({lease_expires_at:new Date(Date.now()-1000).toISOString()}).eq('room_id',roomId)
+    const expired = await admin
+      .from('room_members')
+      .update({ lease_expires_at: new Date(Date.now() - 1000).toISOString() })
+      .eq('room_id', roomId)
     expect(expired.error).toBeNull()
-    const restored = await admin.rpc('join_room',{p_room_id:roomId,p_user_id:ids[2],p_username:'Restored'})
-    expect(restored.data).toMatchObject({hostUserId:ids[2], participants:[{isHost:true}]})
+    const restored = await admin.rpc('join_room', {
+      p_room_id: roomId,
+      p_user_id: ids[2],
+      p_username: 'Restored',
+    })
+    expect(restored.data).toMatchObject({
+      hostUserId: ids[2],
+      participants: [{ isHost: true }],
+    })
     const closed = await admin.rpc('leave_room', {
       p_room_id: roomId,
       p_user_id: ids[2],

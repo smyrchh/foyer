@@ -3,6 +3,9 @@ do $$
 declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); rid uuid; token uuid; room jsonb; snap jsonb;
 begin
  insert into auth.users(id) values(a),(b),(c);
+ room:=visit_room(a,null,'{"username":"Ada","persistent":true}');
+ assert room->>'name'='Foyer';
+ perform manage_room(a,(room->>'roomId')::uuid,'{"action":"delete","version":0}');
  room:=visit_room(a,null,'{"username":"Ada","persistent":true,"name":"Late show"}');
  rid:=(room->>'roomId')::uuid;
  assert my_profile(a,null)->>'username'='Ada';

@@ -2,14 +2,14 @@
 
 ## Implementation map
 
-| Responsibility | Implementation |
-| --- | --- |
-| Wire contracts and authorization | [Shared Zod schemas](../packages/contracts/src/transfers.ts), [private server handlers](../apps/server/src/realtime/transfers.ts) |
-| Authenticated presence and ICE | [Signaling](../apps/web/src/features/transfers/signaling.ts), [participant pair](../apps/web/src/features/transfers/peer.ts) |
-| Framing, credits and fairness | [Codec](../apps/web/src/features/transfers/protocol.ts), [upload and download](../apps/web/src/features/transfers/flow.ts), [scheduler](../apps/web/src/features/transfers/scheduler.ts) |
-| Disk and recovery | [Storage worker](../apps/web/src/features/transfers/disk.worker.ts), [integrity](../apps/web/src/features/transfers/integrity.ts), [manifests](../apps/web/src/features/transfers/manifest.ts), [verified ranges](../apps/web/src/features/transfers/ranges.ts) |
-| Room lifetime and controls | [Manager](../apps/web/src/features/transfers/manager.ts), [state transitions](../apps/web/src/features/transfers/state.ts), [media bindings](../apps/web/src/features/transfers/integration.tsx), [drawer](../apps/web/src/features/transfers/Drawer.tsx) |
-| Reproduction | [Browser tests](../e2e/transfers.spec.ts), [benchmark probe](../e2e/transfer-probe.ts), [test and device checklist](../TESTING.md#resumable-transfers) |
+| Responsibility                   | Implementation                                                                                                                                                                                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wire contracts and authorization | [Shared Zod schemas](../packages/contracts/src/transfers.ts), [private server handlers](../apps/server/src/realtime/transfers.ts)                                                                                                                               |
+| Authenticated presence and ICE   | [Signaling](../apps/web/src/features/transfers/signaling.ts), [participant pair](../apps/web/src/features/transfers/peer.ts)                                                                                                                                    |
+| Framing, credits and fairness    | [Codec](../apps/web/src/features/transfers/protocol.ts), [upload and download](../apps/web/src/features/transfers/flow.ts), [scheduler](../apps/web/src/features/transfers/scheduler.ts)                                                                        |
+| Disk and recovery                | [Storage worker](../apps/web/src/features/transfers/disk.worker.ts), [integrity](../apps/web/src/features/transfers/integrity.ts), [manifests](../apps/web/src/features/transfers/manifest.ts), [verified ranges](../apps/web/src/features/transfers/ranges.ts) |
+| Room lifetime and controls       | [Manager](../apps/web/src/features/transfers/manager.ts), [state transitions](../apps/web/src/features/transfers/state.ts), [media bindings](../apps/web/src/features/transfers/integration.tsx), [drawer](../apps/web/src/features/transfers/Drawer.tsx)       |
+| Reproduction                     | [Browser tests](../e2e/transfers.spec.ts), [benchmark probe](../e2e/transfer-probe.ts), [test and device checklist](../TESTING.md#resumable-transfers)                                                                                                          |
 
 ## From selection to playback
 
@@ -35,24 +35,24 @@ The server accepts at most 300 signals, 40 requests/offers, 24 lease calls and 1
 
 All integers are big endian. A channel message is exactly one frame. A fixed 48-byte header precedes zero to 32,768 bytes. Unknown versions and kinds fail parsing. Before allocation the receiver validates transfer context, requested index, exact natural extent including the short last block, running cursor and payload length. New offers use fresh attempt tokens. The transfer UUID remains stable.
 
-| Bytes | Meaning |
-| --- | --- |
-| 0–1 | Magic 0x4148 |
-| 2, 3 | Version, kind |
-| 4–19, 20–35 | Transfer UUID, offer token, each 16 bytes |
-| 36–43 | Unsigned byte offset or committed total, checked for a safe integer |
-| 44–47 | Length or acknowledgement index field |
+| Bytes       | Meaning                                                             |
+| ----------- | ------------------------------------------------------------------- |
+| 0–1         | Magic 0x4148                                                        |
+| 2, 3        | Version, kind                                                       |
+| 4–19, 20–35 | Transfer UUID, offer token, each 16 bytes                           |
+| 36–43       | Unsigned byte offset or committed total, checked for a safe integer |
+| 44–47       | Length or acknowledgement index field                               |
 
-| Kind | Offset, length and payload |
-| --- | --- |
-| 0 ready | Original size, block size, full 32-byte SHA-256 |
-| 1 want | Start and length of a missing verification block |
-| 2 block | Same extent plus its 32-byte SHA-256 |
-| 3 data | Absolute start, exact payload length and bytes |
-| 4 ack | Committed byte total, index plus one. Zero index field establishes the initial restored total |
-| 5 retry | Exact outstanding extent after a block digest failure. Two retries maximum |
-| 6 complete | Verified original size, zero |
-| 7 pause, 8 cancel | Stop this transfer. Socket coordination also works before the channel opens |
+| Kind              | Offset, length and payload                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| 0 ready           | Original size, block size, full 32-byte SHA-256                                               |
+| 1 want            | Start and length of a missing verification block                                              |
+| 2 block           | Same extent plus its 32-byte SHA-256                                                          |
+| 3 data            | Absolute start, exact payload length and bytes                                                |
+| 4 ack             | Committed byte total, index plus one. Zero index field establishes the initial restored total |
+| 5 retry           | Exact outstanding extent after a block digest failure. Two retries maximum                    |
+| 6 complete        | Verified original size, zero                                                                  |
+| 7 pause, 8 cancel | Stop this transfer. Socket coordination also works before the channel opens                   |
 
 The sender limits payload to the smaller of the configured frame and [SCTP maxMessageSize](https://www.w3.org/TR/webrtc/#dom-rtcsctptransport-maxmessagesize) minus header overhead. Backpressure limits queued transport data. A low buffer wakes the scheduler. An empty buffer never means delivery. The receiver independently caps requested, assembling and committing blocks. A blocked receiver stops granting new work until a write finishes. Other peers can keep sending. A request for an arbitrary span expands to its covering verification blocks. v1 schedules whole blocks only.
 
@@ -60,20 +60,20 @@ The sender limits payload to the smaller of the configured frame and [SCTP maxMe
 
 `state.ts` is the transition table. A transfer has a stable identity and an attempt-specific token. A peer connection has a separate negotiation attempt. Cancelled work loses its generation so late callbacks cannot update the current transfer.
 
-| Current state | Usual next states and actions |
-| --- | --- |
-| Hashing | Awaiting acceptance on first read, connecting on valid reselection, waiting for source file on read or identity failure |
-| Offered | Accept and connect, reject, or cancel. Insufficient storage gives a retryable failure |
-| Awaiting acceptance | Connecting, rejected, reconnecting or failed after no response |
-| Connecting | Transferring on an open channel, reconnecting on timeout |
-| Transferring | Verifying after all committed bytes, paused by either side, reconnecting on loss, failed on storage or protocol error |
-| Paused | Resume by renewing the offer or waiting for the sender. Local pause blocks automatic resume |
-| Reconnecting | Retry negotiation or wait for room authorization. Backoff starts at 500 ms, doubles with 20% jitter and is capped at 16 s before jitter. Five retries without progress require explicit retry |
-| Waiting for sender | Resume when the sender returns with the original |
-| Waiting for source file | Reselect and hash the original. A different size or full digest cannot continue the transfer |
-| Verifying | The local final scan can finish without the sender. Complete on a match, fail on corruption, pause or cancel at the user’s request |
-| Failed | Retry quota, storage or network failures. A terminal protocol or integrity failure is persisted and blocks automatic resumption. Remove it and start a new offer |
-| Completed, rejected, cancelled | Terminal. Remove locally. Only completed incoming copies support export |
+| Current state                  | Usual next states and actions                                                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hashing                        | Awaiting acceptance on first read, connecting on valid reselection, waiting for source file on read or identity failure                                                                       |
+| Offered                        | Accept and connect, reject, or cancel. Insufficient storage gives a retryable failure                                                                                                         |
+| Awaiting acceptance            | Connecting, rejected, reconnecting or failed after no response                                                                                                                                |
+| Connecting                     | Transferring on an open channel, reconnecting on timeout                                                                                                                                      |
+| Transferring                   | Verifying after all committed bytes, paused by either side, reconnecting on loss, failed on storage or protocol error                                                                         |
+| Paused                         | Resume by renewing the offer or waiting for the sender. Local pause blocks automatic resume                                                                                                   |
+| Reconnecting                   | Retry negotiation or wait for room authorization. Backoff starts at 500 ms, doubles with 20% jitter and is capped at 16 s before jitter. Five retries without progress require explicit retry |
+| Waiting for sender             | Resume when the sender returns with the original                                                                                                                                              |
+| Waiting for source file        | Reselect and hash the original. A different size or full digest cannot continue the transfer                                                                                                  |
+| Verifying                      | The local final scan can finish without the sender. Complete on a match, fail on corruption, pause or cancel at the user’s request                                                            |
+| Failed                         | Retry quota, storage or network failures. A terminal protocol or integrity failure is persisted and blocks automatic resumption. Remove it and start a new offer                              |
+| Completed, rejected, cancelled | Terminal. Remove locally. Only completed incoming copies support export                                                                                                                       |
 
 A local cancel is available during active work including hashing, writing and verifying. Pausing preserves commitments. A crash before the flush leaves no valid checkpoint. A crash after flush but before commit can require the block again. If the ACK alone is lost, recovery finds the committed block. OPFS can be truncated or evicted independently, so length and block hashes are checked on resume. Losing both stores loses local consent and progress. A new offer requires consent again.
 

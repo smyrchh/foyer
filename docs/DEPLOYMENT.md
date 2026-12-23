@@ -33,15 +33,15 @@ Node/npm range in the root `package.json`, and uses one root
 `package-lock.json`. Use Node 22.23.4 and npm 10 or 11 for local development,
 CI, Pages builds, and Render.
 
-| Purpose                   | Command                                        |
-| ------------------------- | ---------------------------------------------- |
-| Install all workspaces    | `npm ci`                                       |
-| Frontend production build | `npm run build:web`                            |
-| Backend production build  | `npm run build:server`                         |
-| All production builds     | `npm run build`                                |
-| Type checks               | `npm run typecheck`                            |
-| Lint                      | `npm run lint`                                 |
-| Tests                     | `npm run test`                                 |
+| Purpose                   | Command                                 |
+| ------------------------- | --------------------------------------- |
+| Install all workspaces    | `npm ci`                                |
+| Frontend production build | `npm run build:web`                     |
+| Backend production build  | `npm run build:server`                  |
+| All production builds     | `npm run build`                         |
+| Type checks               | `npm run typecheck`                     |
+| Lint                      | `npm run lint`                          |
+| Tests                     | `npm run test`                          |
 | Render start command      | `npm run start --workspace apps/server` |
 
 Each app build builds `@foyer/contracts` first. The backend's production
@@ -50,7 +50,7 @@ start runs compiled JavaScript from `apps/server/dist`; it does not require
 commands can still read workspace `.env` files.
 
 Foyer keeps the existing GitHub and Pages addresses. The current Render service
-still starts by the legacy npm name `@afterhours/server`. Use the workspace path
+The server package is `@foyer/server`. Use the workspace path
 `apps/server` for new deployments. Keep the Pages origin stable so existing
 anonymous sessions, saved preferences and local downloads remain available.
 The original local Supabase project ID, browser storage keys and v1 data channel
@@ -102,7 +102,7 @@ settings before confirming. Its configuration is:
 | Runtime        | Node.js (`22.23.4` via `.node-version`)        |
 | Plan           | Free, as requested                             |
 | Build command  | `npm ci --include=dev && npm run build:server` |
-| Start command  | `npm run start --workspace apps/server` |
+| Start command  | `npm run start --workspace apps/server`        |
 | Health check   | `/health`                                      |
 | Branch         | `main`                                         |
 
@@ -226,14 +226,14 @@ No extra persistent service, bucket, table, migration or long-running transfer w
 
 Configure these optional variables only on Render or the local **server** process. Comma-separated lists allow up to six URLs of each kind. Unconfigured ICE uses browser host candidates. This can fail even between isolated profiles on the same machine.
 
-| Variable | Meaning |
-| --- | --- |
-| STUN_URLS | Operator-approved STUN URLs such as stun:stun.example.org:3478. The provider can observe connection metadata |
-| TURN_KEY_ID | Cloudflare Realtime TURN key ID (`uid`) |
-| TURN_KEY_API_TOKEN | Secret issued with that TURN key. Keep this on the server |
-| TURN_URLS | Optional TURN URLs such as turn:relay.example.org:3478?transport=udp,turns:relay.example.org:443?transport=tcp |
-| TURN_SECRET | High-entropy shared secret of at least 24 characters, matching the relay's REST shared-secret configuration |
-| TURN_RELAY_ONLY | true forces relay candidates and requires configured TURN. Defaults to false |
+| Variable           | Meaning                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| STUN_URLS          | Operator-approved STUN URLs such as stun:stun.example.org:3478. The provider can observe connection metadata   |
+| TURN_KEY_ID        | Cloudflare Realtime TURN key ID (`uid`)                                                                        |
+| TURN_KEY_API_TOKEN | Secret issued with that TURN key. Keep this on the server                                                      |
+| TURN_URLS          | Optional TURN URLs such as turn:relay.example.org:3478?transport=udp,turns:relay.example.org:443?transport=tcp |
+| TURN_SECRET        | High-entropy shared secret of at least 24 characters, matching the relay's REST shared-secret configuration    |
+| TURN_RELAY_ONLY    | true forces relay candidates and requires configured TURN. Defaults to false                                   |
 
 Choose one TURN provider. Mixing configurations prevents startup.
 
@@ -246,14 +246,14 @@ Keep TURN optional. A relay forwards encrypted media bytes and can incur substan
 
 ### Public build limits
 
-| Variable | Default | Accepted range |
-| --- | --- | --- |
-| VITE_TRANSFER_MAX_MIB | 32768 | 1–65536 |
-| VITE_TRANSFER_CONCURRENCY | 4 | 1–6 live tasks |
-| VITE_TRANSFER_BLOCK_KIB | 1024 | 512, 1024 or 2048 |
-| VITE_TRANSFER_FRAME_KIB | 32 | 4–32, reduced for SCTP overhead |
-| VITE_TRANSFER_BUFFER_KIB | 256 | 128–4096 high watermark. Low is half |
-| VITE_TRANSFER_WINDOW | 3 | 1–4 outstanding blocks per receive |
+| Variable                  | Default | Accepted range                       |
+| ------------------------- | ------- | ------------------------------------ |
+| VITE_TRANSFER_MAX_MIB     | 32768   | 1–65536                              |
+| VITE_TRANSFER_CONCURRENCY | 4       | 1–6 live tasks                       |
+| VITE_TRANSFER_BLOCK_KIB   | 1024    | 512, 1024 or 2048                    |
+| VITE_TRANSFER_FRAME_KIB   | 32      | 4–32, reduced for SCTP overhead      |
+| VITE_TRANSFER_BUFFER_KIB  | 256     | 128–4096 high watermark. Low is half |
+| VITE_TRANSFER_WINDOW      | 3       | 1–4 outstanding blocks per receive   |
 
 Invalid values fall back to defaults. Both peers apply their local limits. Allow additional disk for export, local Matroska preparation and other site usage. Estimates can overstate free space. Reduce concurrency or the window on memory-constrained devices. See [performance checks](../TESTING.md).
 

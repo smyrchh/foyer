@@ -58,11 +58,11 @@ These are room states. Buffering, decoder end, autoplay blocking and seeking are
 
 Once the decoder has metadata, a different target on the same source can interrupt a pending seek. The person who initiated a seek can also jump out of a wait for frames at the old position once the server accepts the command. Other buffering viewers catch up when their decoder has data. A repeated snapshot never restarts a busy seek.
 
-| Absolute drift | Decoder action when playing |
-| --- | --- |
-| At most 0.25 s | Restore 1× |
-| Above 0.25 s and below 1.25 s | 1.1× behind, 0.9× ahead |
-| At least 1.25 s | Seek, except when another seek would repeat measured decoder delay |
+| Absolute drift                | Decoder action when playing                                        |
+| ----------------------------- | ------------------------------------------------------------------ |
+| At most 0.25 s                | Restore 1×                                                         |
+| Above 0.25 s and below 1.25 s | 1.1× behind, 0.9× ahead                                            |
+| At least 1.25 s               | Seek, except when another seek would repeat measured decoder delay |
 
 A paused decoder seeks instead of rate-correcting. A late decoder within its measured seek cost plus 1.25 s can catch up at 1.1× on the same playing revision. [Unit cases](../../apps/web/src/features/playback/synchronization.test.ts) and [browser cases](../../e2e/room-playback.spec.ts) exercise these distinctions.
 

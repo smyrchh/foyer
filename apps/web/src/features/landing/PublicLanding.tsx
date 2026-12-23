@@ -10,7 +10,7 @@ import PillNav from './PillNav'
 import Wordmark from '../../components/ui/Wordmark'
 import { SyncPreview, ListeningPreview } from './Showcases'
 
-const repo = 'https://github.com/smyrchh/afterhours'
+const repo = 'https://github.com/smyrchh/foyer'
 const links = [
   { label: 'Features', href: '#features' },
   { label: 'How it works', href: '#how' },

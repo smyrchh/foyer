@@ -6,7 +6,7 @@ One-time setup from the repository root:
 
 ```sh
 npm ci
-docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 afterhours-local
+docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 foyer-local
 ```
 
 If that network already exists, reuse it. On macOS, if Docker is installed but the terminal cannot find it, open a new terminal or run `export PATH="$HOME/.docker/bin:$PATH"`.

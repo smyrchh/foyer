@@ -6,13 +6,13 @@
 
 Rin and Kai use independent Chromium storage contexts. The left browser selects a film. The right browser accepts the original, closes and reopens a data channel during delivery, then prepares its verified copy. Each loads the same VTT. The clip shows playback and a host seek from these two actual sessions. The landing page’s interactive preview uses a single clip and a shared time display.
 
-| Step | Screens |
-| --- | --- |
-| Enter | [Home](assets/landing.jpg) · [Create](assets/create.jpg) · [Join](assets/join.jpg) |
-| Meet | [Empty room](assets/room.jpg) · [People](assets/people.jpg) · [Local copy or request](assets/selection.jpg) |
-| Share | [Choose recipient](assets/sharing.jpg) · [Review offer](assets/offer.jpg) · [Verified progress](assets/active.jpg) |
-| Recover | [Pause](assets/paused.jpg) · [Channel recovery](assets/recovery.jpg) · [Verified copy](assets/complete.jpg) |
-| Watch | [Video](assets/watch.jpg) · [Subtitles](assets/subtitles.jpg) · [Focus](assets/expanded.jpg) · [Narrow window](assets/host.jpg) · [Mobile](assets/mobile.jpg) |
+| Step    | Screens                                                                                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enter   | [Home](assets/landing.jpg) · [Create](assets/create.jpg) · [Join](assets/join.jpg)                                                                            |
+| Meet    | [Empty room](assets/room.jpg) · [People](assets/people.jpg) · [Local copy or request](assets/selection.jpg)                                                   |
+| Share   | [Choose recipient](assets/sharing.jpg) · [Review offer](assets/offer.jpg) · [Verified progress](assets/active.jpg)                                            |
+| Recover | [Pause](assets/paused.jpg) · [Channel recovery](assets/recovery.jpg) · [Verified copy](assets/complete.jpg)                                                   |
+| Watch   | [Video](assets/watch.jpg) · [Subtitles](assets/subtitles.jpg) · [Focus](assets/expanded.jpg) · [Narrow window](assets/host.jpg) · [Mobile](assets/mobile.jpg) |
 
 ## Reproduce
 

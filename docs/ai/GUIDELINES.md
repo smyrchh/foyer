@@ -3,7 +3,7 @@
 > Build deliberately. Keep it simple. Verify everything. Ship reliable software.
 
 **Project:** Foyer
-**Document:** GUIDELINES.md  
+**Document:** docs/ai/GUIDELINES.md  
 **Purpose:** Permanent engineering instructions for AI coding agents and human contributors.
 
 ---
@@ -145,7 +145,7 @@ The coding agent is responsible for understanding the existing project before mo
 
 ## Before starting any task
 
-1. Read this GUIDELINES.md.
+1. Read this file at `docs/ai/GUIDELINES.md`.
 2. Read the README and relevant architecture documentation.
 3. Inspect the current Git status.
 4. Inspect the relevant implementation.
@@ -230,21 +230,21 @@ Never run destructive commands against production.
 
 ## Approved initial stack
 
-| Layer | Technology |
-|---|---|
-| Frontend | React |
-| Language | TypeScript |
-| Build tooling | Vite |
-| Styling | Tailwind CSS |
-| UI components | shadcn/ui where useful |
-| Authentication | Supabase Anonymous Auth |
-| Database | Supabase PostgreSQL |
-| Realtime | Supabase Realtime |
-| Validation | Zod where appropriate |
-| Unit testing | Vitest |
-| Browser testing | Playwright |
-| Version control | GitHub |
-| Frontend hosting | Cloudflare Pages |
+| Layer            | Technology              |
+| ---------------- | ----------------------- |
+| Frontend         | React                   |
+| Language         | TypeScript              |
+| Build tooling    | Vite                    |
+| Styling          | Tailwind CSS            |
+| UI components    | shadcn/ui where useful  |
+| Authentication   | Supabase Anonymous Auth |
+| Database         | Supabase PostgreSQL     |
+| Realtime         | Supabase Realtime       |
+| Validation       | Zod where appropriate   |
+| Unit testing     | Vitest                  |
+| Browser testing  | Playwright              |
+| Version control  | GitHub                  |
+| Frontend hosting | Cloudflare Pages        |
 
 These are initial project decisions, not permission to introduce every available library.
 
@@ -872,16 +872,16 @@ However:
 
 Maintain these documents as the project evolves:
 
-| Document | Responsibility |
-|---|---|
-| README.md | Project overview and setup |
-| GUIDELINES.md | Permanent engineering rules |
-| ARCHITECTURE.md | System architecture and data flow |
-| FEATURES.md | Feature status and roadmap |
-| DEVELOPMENT.md | Local development instructions |
-| TESTING.md | Testing strategy and commands |
-| CHANGELOG.md | Meaningful product changes |
-| .env.example | Required configuration variables |
+| Document              | Responsibility                       |
+| --------------------- | ------------------------------------ |
+| README.md             | Project overview and setup           |
+| docs/ai/GUIDELINES.md | AI and contributor engineering rules |
+| ARCHITECTURE.md       | System architecture and data flow    |
+| FEATURES.md           | Feature status and roadmap           |
+| DEVELOPMENT.md        | Local development instructions       |
+| TESTING.md            | Testing strategy and commands        |
+| CHANGELOG.md          | Meaningful product changes           |
+| .env.example          | Required configuration variables     |
 
 Keep documentation accurate.
 
