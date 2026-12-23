@@ -1,6 +1,12 @@
 import { File as NodeFile } from 'node:buffer'
 import { it, expect, vi } from 'vitest'
-import { inspectAudio, matchesAudio } from './audio'
+import {
+  audioDecodeProblem,
+  audioProblem,
+  audioMismatchReason,
+  inspectAudio,
+  matchesAudio,
+} from './audio'
 
 // A small PCM WAVE with an actual RIFF INFO title. Only the browser decoder is simulated.
 it('reads embedded tags, falls back to the filename and matches renamed copies', async () => {
@@ -68,9 +74,22 @@ it('reads embedded tags, falls back to the filename and matches renamed copies',
       }),
     )
     expect(other.metadata.title).toBe('untitled.wav')
+    expect(
+      audioMismatchReason(renamed, { ...tagged.metadata, duration: 2 }),
+    ).toContain('durations')
+    expect(audioMismatchReason(other, tagged.metadata)).toContain('sampled')
     expect(matchesAudio(other, tagged.metadata)).toBe(false)
     expect(matchesAudio(undefined, tagged.metadata)).toBe(false)
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('explains audio failure without exposing raw decoder errors', async () => {
+  expect(audioProblem(new Error('private-path'))).not.toContain('private-path')
+  expect(audioDecodeProblem(2)).toContain('readable')
+  expect(audioDecodeProblem(3)).toContain('damaged')
+  expect(audioDecodeProblem(4, true)).toContain('codec')
+  expect(audioDecodeProblem(4)).toContain('format')
+  await expect(inspectAudio(new File([], 'empty.mp3'))).rejects.toThrow('empty')
 })

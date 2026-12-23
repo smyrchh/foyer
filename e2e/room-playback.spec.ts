@@ -208,6 +208,9 @@ test('missing, unsupported, mismatched and corrupt files do not become ready; ma
   await expect(viewer.locator('.local-readiness strong')).toHaveText(
     'Unsupported media',
   )
+  await expect(
+    viewer.getByText('Unsupported video container.', { exact: false }),
+  ).toBeVisible()
   const bytes = await readFile(videoFile)
   await input.setInputFiles({
     name: 'different.webm',
@@ -217,6 +220,9 @@ test('missing, unsupported, mismatched and corrupt files do not become ready; ma
   await expect(viewer.locator('.local-readiness strong')).toHaveText(
     'File mismatch',
   )
+  await expect(
+    viewer.getByText('File sizes differ.', { exact: false }),
+  ).toBeVisible()
   await input.setInputFiles({
     name: 'broken.webm',
     mimeType: 'video/webm',
@@ -225,6 +231,9 @@ test('missing, unsupported, mismatched and corrupt files do not become ready; ma
   await expect(viewer.locator('.local-readiness strong')).toHaveText(
     'Unsupported media',
   )
+  await expect(
+    viewer.getByText('Cannot read the media container.', { exact: false }),
+  ).toBeVisible()
   await input.setInputFiles({
     name: 'renamed.webm',
     mimeType: 'video/webm',

@@ -2,6 +2,21 @@ import type { SignalBody } from '@foyer/contracts'
 import type { Signaling } from './signaling'
 
 export type Route = 'unknown' | 'direct' | 'relayed'
+// Never infer relay use from a configured server or a merely nominated pair.
+export function selectedRoute(stats: RTCStatsReport): Route {
+  let route: Route = 'unknown'
+  stats.forEach((transport) => {
+    if (transport.type !== 'transport' || !transport.selectedCandidatePairId)
+      return
+    const pair = stats.get(transport.selectedCandidatePairId)
+    if (!pair || (pair.state && pair.state !== 'succeeded')) return
+    const local = stats.get(pair.localCandidateId)?.candidateType
+    const remote = stats.get(pair.remoteCandidateId)?.candidateType
+    if (local === 'relay' || remote === 'relay') route = 'relayed'
+    else if (local && remote) route = 'direct'
+  })
+  return route
+}
 type Callbacks = {
   open: () => void
   data: (data: unknown) => void
@@ -21,6 +36,8 @@ export class Peer {
   private closed = false
   private pending = new Map<string, RTCIceCandidateInit[]>()
   private queue = Promise.resolve()
+  private inspection = 0
+  private statsTimer?: number
   private timeout?: number
   private disconnected?: number
   private restarting = false
@@ -89,7 +106,9 @@ export class Peer {
       notified = true
       window.clearTimeout(this.timeout)
       this.events.open()
+      if (this.pc !== pc) return
       void this.inspect(pc)
+      this.statsTimer = window.setInterval(() => void this.inspect(pc), 5000)
     }
     dc.onopen = opened
     dc.onmessage = (e) => {
@@ -123,6 +142,8 @@ export class Peer {
     }
     pc.onconnectionstatechange = () => {
       window.clearTimeout(this.disconnected)
+      if (pc !== this.pc) return
+      if (pc.connectionState !== 'connected') this.resetRoute()
       switch (pc.connectionState) {
         case 'failed':
           this.restart()
@@ -143,28 +164,35 @@ export class Peer {
     }
     return pc
   }
+  private setRoute(route: Route) {
+    if (this.route === route) return
+    this.route = route
+    this.events.route(route)
+  }
+  private resetRoute() {
+    this.inspection++
+    this.setRoute('unknown')
+  }
   private async inspect(pc: RTCPeerConnection) {
+    if (
+      pc !== this.pc ||
+      !this.open ||
+      pc.connectionState !== 'connected' ||
+      this.restarting
+    )
+      return
+    const check = ++this.inspection
+    let route: Route = 'unknown'
     try {
-      const stats = await pc.getStats()
-      stats.forEach((report) => {
-        if (report.type !== 'transport' || pc !== this.pc) return
-        const pair = stats.get(report.selectedCandidatePairId)
-        if (!pair) return
-        const a = stats.get(pair.localCandidateId)?.candidateType,
-          b = stats.get(pair.remoteCandidateId)?.candidateType
-        this.route = [a, b].includes('relay')
-          ? 'relayed'
-          : a && b
-            ? 'direct'
-            : 'unknown'
-        this.events.route(this.route)
-      })
+      route = selectedRoute(await pc.getStats())
     } catch {
-      /* Stats are optional. */
+      // Some browsers omit statistics. Never retain a stale route.
     }
+    if (pc === this.pc && check === this.inspection) this.setRoute(route)
   }
   private restart() {
     if (this.closed || this.restarting) return
+    this.resetRoute()
     this.restarting = true
     this.arm()
     this.run(() =>
@@ -224,6 +252,7 @@ export class Peer {
           if (this.retired.size >= 16) return this.fail()
           this.retired.add(this.attempt)
         }
+        if (body.restart) this.resetRoute()
         const pc = body.restart && this.pc ? this.pc : await this.setup()
         this.attempt = body.attempt
         await pc.setRemoteDescription({ type: 'offer', sdp: body.sdp })
@@ -248,6 +277,7 @@ export class Peer {
       if (this.open && this.pc?.connectionState === 'connected') {
         this.restarting = false
         window.clearTimeout(this.timeout)
+        void this.inspect(this.pc)
       }
     })
   }
@@ -257,6 +287,8 @@ export class Peer {
     this.events.lost()
   }
   private release() {
+    window.clearInterval(this.statsTimer)
+    this.resetRoute()
     window.clearTimeout(this.disconnected)
     if (this.channel) {
       const dc = this.channel

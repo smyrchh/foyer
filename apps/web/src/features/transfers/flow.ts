@@ -174,6 +174,9 @@ export class Upload extends Flow {
     this.queue.push(index)
     this.scheduler.wake()
   }
+  get diskBusy() {
+    return this.reading
+  }
   private async read(index: number) {
     this.reading = true
     try {
@@ -237,6 +240,9 @@ export class Download extends Flow {
     super(m, peer, hooks)
     this.disk = new Disk(hooks.checking)
     this.ranges = new VerifiedRanges(m.file)
+  }
+  get diskBusy() {
+    return this.checking || this.writing.size > 0
   }
   get readable() {
     return this.ready && !this.stopped
@@ -367,8 +373,8 @@ export class Download extends Flow {
   private async commit(index: number, hash: string, data: ArrayBuffer) {
     const valid = await this.disk.run<boolean>({ op: 'put', index, hash, data })
     if (this.stopped) return
-    this.writing.delete(index)
     if (!valid) {
+      this.writing.delete(index)
       if (++this.errors > 2)
         return this.hooks.fail(
           'Repeated corrupt blocks. Ask for a new copy.',
@@ -380,6 +386,7 @@ export class Download extends Flow {
     // Never advance UI, window or ACK before BOTH durable operations.
     await checkpoint(this.m, { index, hash })
     if (this.stopped) return
+    this.writing.delete(index)
     this.inFlight.delete(index)
     this.ranges.commit(index)
     this.hooks.progress(this.ranges.bytes)

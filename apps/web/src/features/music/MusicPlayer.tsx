@@ -26,6 +26,9 @@ import {
 } from '../../components/media/Controls'
 import {
   inspectAudio,
+  audioDecodeProblem,
+  audioMismatchReason,
+  audioProblem,
   audioAccept,
   matchesAudio,
   type LocalTrack,
@@ -250,8 +253,8 @@ export default function MusicPlayer({
       if (!mounted.current) return
       try {
         additions.push(await inspectAudio(file))
-      } catch {
-        failures.push(file.name)
+      } catch (cause) {
+        failures.push(file.name + ' — ' + audioProblem(cause))
       }
     }
     if (!mounted.current) return
@@ -266,17 +269,29 @@ export default function MusicPlayer({
       command({ type: 'add', tracks: additions.map((t) => t.metadata) })
     if (failures.length)
       setError(
-        'Cannot read ' +
-          failures.join(', ') +
-          '. Try a playable MP3, WAV or AAC file.',
+        failures.slice(0, 2).join(' ') +
+          (failures.length > 2
+            ? ' And ' + (failures.length - 2) + ' more unreadable tracks.'
+            : ''),
       )
     else if (
       matchOnly &&
       !additions.some((t) =>
         current.current?.queue.some((q) => matchesAudio(t, q)),
       )
-    )
-      setError('These files do not match any queued track.')
+    ) {
+      const queue = current.current?.queue ?? []
+      const durationMismatch = additions.some((t) =>
+        queue.some((q) => q.fingerprint === t.metadata.fingerprint),
+      )
+      setError(
+        !queue.length
+          ? 'The queue is empty. Add tracks first.'
+          : durationMismatch
+            ? 'Track durations differ. Choose the same edit or request the queued copy.'
+            : 'No sampled audio matches a queued track. Choose the original or request a copy.',
+      )
+    }
     setLoading(false)
   }
   function pick(matchOnly: boolean) {
@@ -361,7 +376,7 @@ export default function MusicPlayer({
     if (!transportConnected) return 'Reconnecting…'
     if (!connected || !state) return 'Syncing queue…'
     if (loading) return 'Reading local files…'
-    if (decodeError && decodeError === src) return 'Audio codec unavailable'
+    if (decodeError && decodeError === src) return 'Audio unavailable'
     if (!track) return state.queue.length ? 'Choose a track' : 'Queue empty'
     if (!matched) return 'Choose your matching copy'
     if (blocked) return 'Tap play to enable audio'
@@ -377,8 +392,11 @@ export default function MusicPlayer({
         src={src}
         preload="auto"
         onCanPlay={(e) => setCanPlay(e.currentTarget.currentSrc)}
-        onError={() => {
-          if (src) setDecodeError(src)
+        onError={(event) => {
+          if (src) {
+            setDecodeError(src)
+            setError(audioDecodeProblem(event.currentTarget.error?.code))
+          }
         }}
         onLoadedMetadata={() => setPosition(0)}
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
@@ -686,16 +704,20 @@ export default function MusicPlayer({
                         ? library.get(entry.fingerprint)?.file
                         : undefined,
                       open: async (received) => {
-                        const localTrack = await inspectAudio(received)
+                        let localTrack: LocalTrack
+                        try {
+                          localTrack = await inspectAudio(received)
+                        } catch (cause) {
+                          if (mounted.current) setError(audioProblem(cause))
+                          return
+                        }
                         if (
                           !mounted.current ||
                           !current.current?.queue.some((q) => q.id === entry.id)
                         )
                           return
-                        if (!matchesAudio(localTrack, entry))
-                          return setError(
-                            'This file does not match the requested track.',
-                          )
+                        const mismatch = audioMismatchReason(localTrack, entry)
+                        if (mismatch) return setError(mismatch)
                         setLibrary((old) =>
                           new Map(old).set(entry.fingerprint, localTrack),
                         )

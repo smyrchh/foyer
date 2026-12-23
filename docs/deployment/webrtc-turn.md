@@ -1,8 +1,8 @@
-# WebRTC TURN for future peer file transfer
+# WebRTC TURN for peer file transfer
 
 Foyer already has private Socket.IO transfer signaling and an authenticated,
 rate-limited ICE configuration request. Socket.IO carries small control
-messages only. Actual files should travel through WebRTC DataChannels, never
+messages only. Files travel through WebRTC DataChannels, never
 through Socket.IO, Render request bodies, Supabase Storage or another app
 server. This page describes deployment and the protocol boundary; it is not a
 claim that every production transfer path has been validated on every network.
@@ -82,6 +82,10 @@ Never place TURN secrets in `VITE_*`, Pages build variables, source control,
 room metadata or logs. `TURN_RELAY_ONLY=true` requires working TURN and makes
 sessions fail if relay credentials are absent.
 
+## Operator monitoring
+
+Use the [usage and budget guide](../operations/turn-usage.md) to confirm the configured provider, enable account-level Cloudflare analytics and set an independent billing alert. A budget warning does not stop relays. TURN credentials and analytics tokens have different permissions.
+
 ## ICE/signaling flow
 
 1. Both clients authenticate through Supabase and join the same room.
@@ -91,9 +95,8 @@ sessions fail if relay credentials are absent.
 3. Participants exchange bounded, versioned SDP and ICE messages through
    private, server-validated signaling. Never broadcast SDP/candidates to the
    whole room.
-4. ICE tests direct candidates first. If NAT/firewall policy prevents a direct
-   path, TURN relays encrypted WebRTC traffic. TURN relays bytes but does not
-   become application storage.
+4. ICE checks candidate pairs. When the selected pair uses a relay, TURN
+   forwards encrypted WebRTC traffic. Foyer stores the received copy in the browser.
 5. DataChannel disconnect/restart renegotiates with attempt IDs and bounded
    retries; transfer checkpoints, not socket state, determine what remains.
 

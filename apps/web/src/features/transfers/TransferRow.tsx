@@ -14,8 +14,23 @@ export function size(bytes: number) {
     ['B', 'KiB', 'MiB', 'GiB'][scale]
   )
 }
+function estimate(seconds?: number) {
+  if (!seconds || !Number.isFinite(seconds))
+    return 'Download time unavailable until we measure a transfer from this sender.'
+  const duration =
+    seconds < 60
+      ? 'under a minute'
+      : seconds < 3600
+        ? 'about ' + Math.ceil(seconds / 60) + ' min'
+        : 'about ' + Math.ceil(seconds / 3600) + ' h'
+  return (
+    'Estimated download time ' +
+    duration +
+    ', based on a recent download from this sender. Network conditions can change.'
+  )
+}
 function eta(t: Task) {
-  if (t.status !== 'transferring' || !t.rate.speed) return ''
+  if (t.status !== 'transferring' || t.warning || !t.rate.speed) return ''
   const seconds = Math.ceil((t.m.file.size - t.bytes) / t.rate.speed)
   return (
     ' · ' +
@@ -33,7 +48,7 @@ function guidance(t: Task) {
   switch (t.status) {
     case 'offered':
       return (
-        'Allow ' +
+        'Allow at least ' +
         size(t.m.file.size) +
         ' of browser storage. Space is checked when you accept.'
       )
@@ -44,6 +59,15 @@ function guidance(t: Task) {
     case 'connecting':
       return 'Setting up a private connection between tabs.'
     case 'transferring':
+      if (t.warning === 'disk')
+        return t.sending
+          ? 'Reading the original is taking longer than usual. Keep the file accessible.'
+          : 'Saving a block is taking longer than usual. Check browser storage before retrying.'
+      if (t.warning === 'receiving')
+        return 'Still receiving data. Progress updates after the next block is saved.'
+      if (t.warning === 'stalled')
+        return 'No new blocks verified for at least 20 seconds. Check both networks and the receiving device’s storage. Retry keeps verified blocks.'
+
       if (t.waitingForCheckpoint) {
         if (t.sending)
           return 'Waiting for the receiver to confirm saved blocks.'
@@ -86,6 +110,7 @@ export default function TransferRow({ m, t }: { m: TransferManager; t: Task }) {
   const done = terminal(t.status)
   const percent = Math.floor((100 * t.bytes) / file.size)
   const selection = file.media && m.catalog.assets.get(file.media.key)
+  const help = guidance(t)
   const checking = t.status === 'hashing' || t.status === 'verifying'
   return (
     <li className="transfer-row" data-phase={t.status} aria-label={file.name}>
@@ -93,7 +118,9 @@ export default function TransferRow({ m, t }: { m: TransferManager; t: Task }) {
         {t.sending ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
         {t.sending ? 'To ' : 'From '}
         <bdi>{m.name(peer)}</bdi>
-        <span>{t.route === 'unknown' ? 'Route unknown' : t.route}</span>
+        {(t.active || t.status === 'completed') && (
+          <span>{t.route === 'unknown' ? 'Route unknown' : t.route}</span>
+        )}
       </div>
       <strong dir="auto">{file.name}</strong>
       <div role="status">{label}</div>
@@ -114,10 +141,16 @@ export default function TransferRow({ m, t }: { m: TransferManager; t: Task }) {
         )}
         {size(t.bytes)} / {size(file.size)} verified · {percent}%{eta(t)}
       </div>
+      {t.status === 'offered' && <p>{estimate(m.estimatedSeconds(t))}</p>}
+      {t.active && t.route === 'relayed' && (
+        <p aria-live="polite">
+          Using a TURN relay. This may be slower and uses relay bandwidth.
+        </p>
+      )}
       {t.error ? (
         <p role="alert">{t.error}</p>
       ) : (
-        guidance(t) && <p>{guidance(t)}</p>
+        help && <p aria-live="polite">{help}</p>
       )}
       <div className="transfer-buttons">
         {selection?.watch &&
@@ -152,6 +185,9 @@ export default function TransferRow({ m, t }: { m: TransferManager; t: Task }) {
           </>
         ) : (
           <>
+            {t.warning === 'stalled' && (
+              <button onClick={() => m.retryStalled(t)}>Retry</button>
+            )}
             {t.active && <button onClick={() => m.pause(t)}>Pause</button>}
             {(t.status === 'paused' ||
               t.status === 'failed' ||

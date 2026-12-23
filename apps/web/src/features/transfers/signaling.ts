@@ -4,6 +4,7 @@ import {
   transferVersion,
   type SignalBody,
   type TransferPeer,
+  type TransferRoute,
   type IceConfig,
 } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
@@ -125,6 +126,19 @@ export class Signaling {
       .on('transfer:peer', this.arrived)
     this.clock = window.setInterval(this.tick, 1000)
     this.rejoin()
+  }
+  reportCompletion(
+    transferId: string,
+    token: string,
+    route: TransferRoute['route'],
+  ) {
+    if (this.socket?.connected)
+      this.socket.volatile.emit('transfer:route', {
+        ...this.lease,
+        transferId,
+        token,
+        route,
+      })
   }
   async send(id: string, body: SignalBody): Promise<boolean> {
     const socket = this.socket

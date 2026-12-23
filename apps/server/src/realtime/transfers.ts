@@ -5,6 +5,8 @@ import {
   can,
   leaseMs,
   transferLeaseSchema,
+  transferRouteSchema,
+  type TransferRoute,
   transferSignalSchema,
   type IceConfig,
   type RoomSnapshot,
@@ -151,6 +153,7 @@ export function registerTransfers(
   load: (id: string) => Promise<RoomSnapshot>,
   config: ReturnType<typeof iceProvider>,
   record?: (uid: string, rid: string, input: object) => Promise<unknown>,
+  onCompletion?: (route: TransferRoute['route']) => void,
 ) {
   const members = new Map<string, Binding>()
   const windows = new Map<
@@ -161,6 +164,7 @@ export function registerTransfers(
       lease: number
       ice: number
       offers: number
+      reports: number
     }
   >()
   function limits(id: string) {
@@ -172,7 +176,7 @@ export function registerTransfers(
           if (now - v.start >= 60000) windows.delete(key)
         if (windows.size >= 4096) return
       }
-      w = { start: now, signals: 0, lease: 0, ice: 0, offers: 0 }
+      w = { start: now, signals: 0, lease: 0, ice: 0, offers: 0, reports: 0 }
       windows.set(id, w)
     }
     return w
@@ -298,6 +302,28 @@ export function registerTransfers(
     let queue = Promise.resolve()
     let queued = 0
     let snapshot: ReturnType<typeof authorized> | undefined
+    // Count at most one report per recent acceptance on this socket. A
+    // disconnected receiver can finish offline, so totals are diagnostic.
+    const accepted = new Map<string, 'accepted' | 'reported'>()
+    socket.on('transfer:route', (raw) => {
+      if (!onCompletion) return
+      const q = limits(uid)
+      if (!q || ++q.reports > 40) return
+      const report = transferRouteSchema.safeParse(raw).data
+      if (!report) return
+      const current = bound(report.roomId, uid)
+      if (current?.socketId !== socket.id || current.session !== report.session)
+        return
+      const id = [
+        report.roomId,
+        report.session,
+        report.transferId,
+        report.token,
+      ].join(':')
+      if (accepted.get(id) !== 'accepted') return
+      accepted.set(id, 'reported')
+      onCompletion(report.route)
+    })
     socket.on('transfer:signal', (raw, ack) => {
       if (typeof ack !== 'function') return
       const q = limits(uid)
@@ -343,6 +369,19 @@ export function registerTransfers(
               })
             if (!joined(roomId) || bound(roomId, to) !== recipient)
               return ack(denied)
+          }
+          if (onCompletion && data.body.type === 'accept') {
+            const id = [
+              roomId,
+              session,
+              data.body.transferId,
+              data.body.token,
+            ].join(':')
+            if (!accepted.has(id)) {
+              if (accepted.size >= 32)
+                accepted.delete(accepted.keys().next().value!)
+              accepted.set(id, 'accepted')
+            }
           }
           sender.sequence = sequence
           io.to(recipient.socketId).emit('transfer:signal', {

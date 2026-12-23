@@ -111,6 +111,12 @@ test('private video request, verified export and existing media preparation', as
   await drawer(a)
   await button(a, 'Share with Bob').click()
   await expect(status(b)).toHaveText('Offered')
+  const offerRow = b.locator('.transfer-row')
+  await expect(offerRow).toContainText('Alice')
+  await expect(offerRow).toContainText('sample.webm')
+  await expect(offerRow).toContainText('of browser storage')
+  await expect(offerRow).toContainText('Download time unavailable')
+  await expect(offerRow).not.toContainText('Using a TURN relay')
   await button(b, 'Accept').click()
   await expect(status(b)).toHaveText('Completed', { timeout: 20000 })
   await expect(status(a)).toHaveText('Completed')
@@ -470,13 +476,23 @@ test('insufficient quota and worker write failure can be retried', async ({
   await offer(a, path)
   await b.evaluate(() => {
     const estimate = navigator.storage.estimate.bind(navigator.storage)
+    let first = true
     navigator.storage.estimate = async () => {
+      if (first) {
+        first = false
+        return { quota: 1024, usage: 0 }
+      }
       navigator.storage.estimate = estimate
-      return { quota: 1024, usage: 0 }
+      throw new DOMException('Storage unavailable', 'SecurityError')
     }
   })
   await accept(b)
   await expect(b.locator('.transfer-row')).toContainText('Free disk space')
+  expect((await metrics(a)).payload).toBe(0)
+  await button(b, 'Retry').click()
+  await expect(b.locator('.transfer-row')).toContainText(
+    'Check site permissions',
+  )
   expect((await metrics(a)).payload).toBe(0)
   await b.evaluate(() => (window.rtcTest.denyWrite = true))
   await button(b, 'Retry').click()

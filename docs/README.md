@@ -19,7 +19,7 @@ See [progressive playback](architecture/progressive.md) and [ADR 0009](decisions
 - [Main architecture reference](../ARCHITECTURE.md) and [product behavior](../FEATURES.md)
 - [Media engine details](MEDIA_ENGINE.md) and [transfer wire format](TRANSFERS.md)
 - [Deployment topology](deployment/overview.md), [production setup](deployment/production.md), [WebRTC TURN](deployment/webrtc-turn.md) and [operator runbook](DEPLOYMENT.md)
-- [Single-instance operating model](operations/single-instance.md)
+- [Single-instance operating model](operations/single-instance.md) and [TURN usage and budget alerts](operations/turn-usage.md)
 - [AI and contributor guidelines](ai/GUIDELINES.md)
 - [Measurements](development/measurements.md) and [manual tests](../TESTING.md)
 - [Review notes and before/after gallery](review.md)

@@ -4,8 +4,8 @@ import type { SubtitleState } from '@foyer/contracts'
 import type { RoomSocket } from '../../lib/room-socket'
 import { useSubtitles } from './useSubtitles'
 
-vi.mock('./subtitles', () => ({
-  clampSubtitleOffset: (value: number) => Math.round(value * 4) / 4,
+vi.mock('./subtitles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./subtitles')>()),
   prepareSubtitleFile: vi.fn(async (file: File) => ({
     filename: file.name,
     format: 'srt' as const,
@@ -17,10 +17,6 @@ vi.mock('./subtitles', () => ({
     cues: [{ startSeconds: 1, endSeconds: 2, text: 'Hello' }],
   })),
   serializeWebVtt: vi.fn(() => 'WEBVTT\n\n'),
-  subtitleMatches: (
-    local: { fingerprint: string },
-    remote: { fingerprint: string },
-  ) => local.fingerprint === remote.fingerprint,
 }))
 
 const subtitleState: SubtitleState = {
@@ -32,7 +28,7 @@ const subtitleState: SubtitleState = {
     filename: 'film.en.srt',
     format: 'srt',
     language: 'en',
-    sizeBytes: 12,
+    sizeBytes: 4,
     fingerprint: 'a'.repeat(64),
     revision: 1,
   },
@@ -116,10 +112,11 @@ describe('useSubtitles', () => {
     expect(result.current.localStatus).toBe('waiting')
 
     await act(async () => {
-      await result.current.chooseFile(new File(['bad'], 'mismatch.srt'))
+      await result.current.chooseFile(new File(['oops'], 'mismatch.srt'))
     })
     expect(result.current.localStatus).toBe('mismatch')
     expect(result.current.problem).toMatch(/differ/i)
+    expect(result.current.problem).toContain('contents')
 
     await act(async () => {
       await result.current.chooseFile(new File(['good'], 'film.en.srt'))

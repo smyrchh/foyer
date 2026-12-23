@@ -58,6 +58,8 @@ Set the following service environment values:
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`                        | Optional managed TURN credentials; both server-only. See [WebRTC TURN](webrtc-turn.md).                                                         |
 | `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_RELAY_ONLY` | Optional server-side ICE configuration; use a single provider mode as documented.                                                               |
 
+For optional monitoring, follow [TURN usage and cost warnings](../operations/turn-usage.md). Only the server reads the account ID, analytics token, billing day, egress budget and thresholds.
+
 Render's HTTPS edge terminates TLS and forwards HTTP internally. The Node
 service currently does not enable broad Express `trust proxy`; rate limiting
 uses the validated Cloudflare client IP header for this Render topology and
@@ -79,30 +81,23 @@ inspect Render logs if the health endpoint stays unavailable.
   domain actually used. Keep local development origins out of production
   unless they are deliberately needed.
 - Review Auth rate limits and email/anonymous settings in the dashboard.
-- Apply the checked-in migrations to the production project using the
-  established migration process only after reviewing the exact pending files.
-  This branch adds a new room-name default migration; it does not alter the
-  historical migration. Do not run `db push` against production without an
-  explicit release decision and backup.
-- The server uses its secret key for protected database operations. Review the
-  migration RPC grants and RLS policies in
-  [database architecture](../architecture/database.md); never place the
-  service secret in a browser variable.
+- Keep the service secret on Render. Review the [RPC grants and RLS policies](../architecture/database.md) before changing database access.
 
-After a reviewed release and a production backup, apply the additive migration
-with the Supabase CLI. These commands are intentionally not run by this task:
+### Safe migration procedure
+
+Compare the linked project with the production dashboard, the public Pages Supabase URL and the Render project. Stop on any mismatch. The following checks use the Supabase CLI 3.6 remote flags. The local test initializes a disposable database and runs every migration plus the room RPC assertions.
 
 ```sh
-npx supabase link --project-ref <production-project-ref>
-npx supabase migration list --linked
-npx supabase db push --linked --dry-run
-# Confirm the target and pending migration list before applying:
-npx supabase db push --linked
+npm run test:database
+npx supabase migration list --remote
+npx supabase db push --remote --skip-vault --dry-run
 ```
 
-The final command changes the linked production database. Stop if the target,
-history or pending migration list is unexpected. Do not use `db reset` against
-a linked project.
+If both histories match and the preview is empty, stop here. Version `20261223000000` sets the default name for newly inserted rooms. It leaves existing names and memberships intact.
+
+Before any pending change, review the exact SQL and the old and new server versions together. Confirm a recent restorable backup or recovery point in the dashboard. If unavailable, arrange an encrypted logical backup outside the repository covering roles, schema, application data and required Auth identities. Test the restore in an isolated project, including grants, memberships and playback. Record the recovery timestamp and decide how to reconcile later writes. A migration history is not a data backup.
+
+Obtain explicit approval for the specific project, pending versions and recovery plan. Only then run `npx supabase db push --remote --skip-vault` if the preview still matches. Never reset production or edit an applied migration. Recheck history, API health, service-role RPC execution, denial of direct anonymous and authenticated RPC calls, and RLS. With authorized test users, verify creation, two-device join, playback, final departure and paused persistent-room recovery. For a default-only regression use a new reviewed migration to restore the prior default. For data loss, pause writes and follow the rehearsed restore plan with operator approval.
 
 ## Friend-to-friend playback check
 

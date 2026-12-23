@@ -179,7 +179,9 @@ export function serializeWebVtt(cues: SubtitleCue[], offsetSeconds = 0) {
 export function subtitleFormat(filename: string): SubtitleFormat {
   const extension = filename.split('.').pop()?.toLowerCase()
   if (extension === 'srt' || extension === 'vtt') return extension
-  throw new SubtitleFileError('Choose an SRT or WebVTT subtitle file.')
+  throw new SubtitleFileError(
+    'Unsupported subtitle format. Choose an SRT or WebVTT subtitle file.',
+  )
 }
 
 export function inferSubtitleLanguage(filename: string): string | null {
@@ -201,6 +203,12 @@ export async function prepareSubtitleFile(file: File) {
   let bytes: ArrayBuffer
   try {
     bytes = await readFileBytes(file)
+  } catch {
+    throw new SubtitleFileError(
+      'Cannot read this subtitle file. Check access and select it again.',
+    )
+  }
+  try {
     text = new TextDecoder('utf-8', { fatal: true })
       .decode(bytes)
       .replace(/^\uFEFF/, '')
@@ -212,7 +220,7 @@ export async function prepareSubtitleFile(file: File) {
   if (!text.trim()) throw new SubtitleFileError('The subtitle file is empty.')
   if (!globalThis.crypto?.subtle)
     throw new SubtitleFileError(
-      'Secure subtitle fingerprinting is unavailable in this browser context.',
+      'Secure subtitle matching is unavailable. Use HTTPS in an up-to-date browser.',
     )
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
   const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
@@ -229,18 +237,28 @@ export async function prepareSubtitleFile(file: File) {
   }
 }
 
-export function subtitleMatches(
-  local: Pick<
-    Awaited<ReturnType<typeof prepareSubtitleFile>>,
-    'format' | 'sizeBytes' | 'fingerprint'
-  >,
-  remote: { format: SubtitleFormat; sizeBytes: number; fingerprint: string },
+type SubtitleIdentity = {
+  format: SubtitleFormat
+  sizeBytes: number
+  fingerprint: string
+}
+
+export function subtitleMismatchReason(
+  local: SubtitleIdentity,
+  remote: SubtitleIdentity,
 ) {
-  return (
-    local.format === remote.format &&
-    local.sizeBytes === remote.sizeBytes &&
-    local.fingerprint === remote.fingerprint
-  )
+  if (local.format !== remote.format) return 'Subtitle formats differ.'
+  if (local.sizeBytes !== remote.sizeBytes) return 'Subtitle sizes differ.'
+  if (local.fingerprint !== remote.fingerprint)
+    return 'Subtitle contents differ.'
+  return ''
+}
+
+export function subtitleMatches(
+  local: SubtitleIdentity,
+  remote: SubtitleIdentity,
+) {
+  return !subtitleMismatchReason(local, remote)
 }
 
 export function clampSubtitleOffset(offsetSeconds: number) {

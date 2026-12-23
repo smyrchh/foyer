@@ -35,23 +35,6 @@ export class RoomServiceError extends Error {
     super(message)
   }
 }
-// Order lease mutations across sockets. In particular a slow disconnect
-// must finish before a returning tab renews the same membership.
-const mutations = new Map<string, Promise<void>>()
-function mutate(roomId: string, name: string, args: Record<string, unknown>) {
-  const previous = mutations.get(roomId) ?? Promise.resolve()
-  const operation = previous.then(() => call(name, args))
-  const done = operation.then(
-    () => {},
-    () => {},
-  )
-  mutations.set(roomId, done)
-  void done.then(() => {
-    if (mutations.get(roomId) === done) mutations.delete(roomId)
-  })
-  return operation
-}
-
 export const roomManagement = {
   async profile(p_user_id: string, p_username: string | null) {
     const { data, error } = await supabaseAdmin.rpc('my_profile', {
@@ -82,26 +65,26 @@ export const roomManagement = {
     })
   },
   join(userId: string, username: string, roomId: string, invite?: string) {
-    return mutate(roomId, 'visit_room', {
+    return call('visit_room', {
       p_user_id: userId,
       p_input: { username, invite },
       p_room_id: roomId,
     })
   },
   leave(userId: string, roomId: string) {
-    return mutate(roomId, 'leave_room', {
+    return call('leave_room', {
       p_user_id: userId,
       p_room_id: roomId,
     })
   },
   renew(userId: string, roomId: string) {
-    return mutate(roomId, 'renew_membership', {
+    return call('renew_membership', {
       p_user_id: userId,
       p_room_id: roomId,
     })
   },
   disconnect(userId: string, roomId: string) {
-    return mutate(roomId, 'disconnect_member', {
+    return call('disconnect_member', {
       p_user_id: userId,
       p_room_id: roomId,
     })

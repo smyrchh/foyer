@@ -192,6 +192,25 @@ export class TransferManager {
       'Offline participant'
     )
   }
+  // Only use completed downloads from this sender in this room session.
+  // A checkpoint from an earlier attempt is excluded by Task.progress.
+  estimatedSeconds(t: Task) {
+    const previous = this.tasks.find(
+      (other) =>
+        other.m.peer === t.m.peer &&
+        other.completedSpeed > 0 &&
+        other.m.received &&
+        Date.now() - other.m.received < 60 * 60 * 1000,
+    )
+    if (previous) return Math.ceil(t.m.file.size / previous.completedSpeed)
+  }
+  retryStalled(t: Task) {
+    if (t.warning !== 'stalled') return
+    t.stop()
+    t.move('reconnecting')
+    this.prune(t.m.peer)
+    this.resume(t)
+  }
   private get live() {
     return this.tasks.filter((t) => !terminal(t.status))
   }
@@ -399,12 +418,19 @@ export class TransferManager {
         t.sending &&
         t.status !== 'connecting' &&
         (t.status === 'verifying' || t.waitingForCheckpoint)
-      const timeout = scanning
-        ? Math.max(60000, (t.m.file.size / 1048576) * 250)
-        : 45000
+      const timeout = t.flow?.diskBusy
+        ? 120000
+        : scanning
+          ? Math.max(60000, (t.m.file.size / 1048576) * 250)
+          : 45000
       if (t.active && now - t.activity > timeout) {
-        if (!t.sending && t.status === 'verifying')
-          this.fail(t, 'Disk verification stalled. Check storage and retry.')
+        if (t.flow?.diskBusy || (!t.sending && t.status === 'verifying'))
+          this.fail(
+            t,
+            t.sending
+              ? 'Reading the original stalled. Check the file and retry.'
+              : 'Saving or checking the copy stalled. Check browser storage and retry.',
+          )
         else this.lost(t.m.peer)
       }
       if (t.status === 'transferring') {
@@ -683,6 +709,7 @@ export class TransferManager {
     t.stop()
     const generation = t.generation
     t.busy = true
+    const previousPhase = t.m.phase
     this.changed()
     try {
       if (t.m.phase === 'pending') {
@@ -705,17 +732,31 @@ export class TransferManager {
       if (asset?.fingerprint) t.m.fingerprint = asset.fingerprint
       if (duration) t.m.duration = duration
       await checkpoint(t.m)
+    } catch (cause) {
       if (t.generation !== generation) return
-      t.busy = false
-      t.move('connecting')
-      const sent = this.notify(t, 'accept')
-      this.connect(t)
-      if (!(await sent) && t.generation === generation && t.active)
-        this.retry(t)
-    } catch {
-      if (t.generation === generation)
-        this.fail(t, 'Cannot reserve storage. Free disk space, then retry.')
+      t.m.phase = previousPhase
+      this.fail(
+        t,
+        cause instanceof DOMException && cause.name === 'QuotaExceededError'
+          ? 'Not enough browser storage. Free disk space or remove unused downloads, then retry.'
+          : 'Cannot access browser storage. Check site permissions and try again outside private browsing.',
+      )
+      return
     }
+    if (t.generation !== generation) return
+    t.busy = false
+    t.move('connecting')
+    const sent = this.notify(t, 'accept')
+    try {
+      this.connect(t)
+    } catch {
+      this.fail(
+        t,
+        'Cannot open a peer connection. Check browser permissions and retry.',
+      )
+      return
+    }
+    if (!(await sent) && t.generation === generation && t.active) this.retry(t)
   }
   pause(t: Task, local = true) {
     if (
@@ -770,6 +811,7 @@ export class TransferManager {
       t.bytes = t.m.file.size
       if (!t.sending) {
         this.copies.unshift(t.m)
+        this.signaling.reportCompletion(t.m.id, t.m.token, t.route)
         this.notify(t, 'finished')
       }
     }
@@ -890,7 +932,8 @@ export class TransferManager {
           data: (data) => this.packet(id, data),
           low: this.scheduler.wake,
           route: (route) => {
-            for (const item of this.forPeer(id)) item.route = route
+            for (const item of this.forPeer(id))
+              if (item.flow) item.route = route
             this.changed()
           },
           lost: () => this.lost(id),

@@ -21,6 +21,7 @@ import {
   prepareSubtitleFile,
   serializeWebVtt,
   subtitleMatches,
+  subtitleMismatchReason,
 } from './subtitles'
 
 export type PreparedSubtitle = Awaited<ReturnType<typeof prepareSubtitleFile>>
@@ -435,9 +436,12 @@ export function useSubtitles({
         }
         applyRoomState(current)
         // Show guidance once per selection, never on every room sync.
-        if (!subtitleMatches(value, current.subtitle))
+        const difference = subtitleMismatchReason(value, current.subtitle)
+        if (difference)
           setProblem(
-            'Subtitle files differ. Choose the same track or SRT/VTT as the host.',
+            'Subtitle files differ. ' +
+              difference +
+              ' Choose the same track or SRT/VTT as the host.',
           )
       } catch (error) {
         if (!mounted.current || previousMediaId.current !== mediaId) return

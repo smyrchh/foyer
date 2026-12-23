@@ -245,5 +245,8 @@ export async function restore(self: string, room: string) {
 export async function checkSpace(required: number) {
   const { usage, quota } = await navigator.storage.estimate()
   if (quota !== undefined && quota - (usage ?? 0) < required)
-    throw new Error('Not enough browser storage. Free space and retry.')
+    throw new DOMException(
+      'Not enough browser storage. Free space and retry.',
+      'QuotaExceededError',
+    )
 }

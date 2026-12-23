@@ -9,6 +9,7 @@ import {
   prepareSubtitleFile,
   serializeWebVtt,
   subtitleMatches,
+  subtitleMismatchReason,
 } from './subtitles'
 
 describe('subtitle parsing and preparation', () => {
@@ -58,6 +59,19 @@ describe('subtitle parsing and preparation', () => {
     expect(() => parseSrt('\uFEFF  \n')).toThrow('empty')
   })
 
+  it('distinguishes unsupported formats and inaccessible files from encoding errors', async () => {
+    await expect(
+      prepareSubtitleFile(new File(['x'], 'track.ass')),
+    ).rejects.toThrow('Unsupported subtitle format')
+    const file = new File(['x'], 'track.vtt')
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => {
+        throw new Error('path')
+      },
+    })
+    await expect(prepareSubtitleFile(file)).rejects.toThrow('Cannot read')
+  })
+
   it('rejects oversized subtitle files before reading them', async () => {
     const file = new File(
       ['x'.repeat(MAX_SUBTITLE_FILE_BYTES + 1)],
@@ -91,6 +105,15 @@ describe('subtitle parsing and preparation', () => {
 
   it('validates fingerprints by format, size and full digest', () => {
     const base = { format: 'srt' as const, sizeBytes: 20, fingerprint: 'abc' }
+    expect(subtitleMismatchReason(base, { ...base, format: 'vtt' })).toContain(
+      'formats',
+    )
+    expect(subtitleMismatchReason(base, { ...base, sizeBytes: 30 })).toContain(
+      'sizes',
+    )
+    expect(
+      subtitleMismatchReason(base, { ...base, fingerprint: 'xyz' }),
+    ).toContain('contents')
     expect(subtitleMatches(base, base)).toBe(true)
     expect(subtitleMatches(base, { ...base, format: 'vtt' })).toBe(false)
     expect(subtitleMatches(base, { ...base, sizeBytes: 21 })).toBe(false)
