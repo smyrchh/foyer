@@ -94,6 +94,12 @@ export const signalBodySchema = z.discriminatedUnion('type', [
 export const transferLeaseSchema = z
   .object({ roomId: id, session: id })
   .strict()
+// Optional, best-effort diagnostics. Keep them out of the peer protocol.
+export const transferRouteSchema = transferLeaseSchema.extend({
+  transferId: id,
+  route: z.enum(['direct', 'relayed', 'unknown']),
+})
+export type TransferRoute = z.infer<typeof transferRouteSchema>
 export const transferSignalSchema = transferLeaseSchema.extend({
   version: z.literal(transferVersion),
   to: id,

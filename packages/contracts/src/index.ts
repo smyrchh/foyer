@@ -1,6 +1,7 @@
 import type {
   LeaseGrant,
   TransferLease,
+  TransferRoute,
   TransferPeer,
   TransferSignal,
   PrivateSignal,
@@ -220,6 +221,7 @@ export interface ClientToServerEvents {
     ack: (response: FeatureAck<{ invite?: string; members?: Members }>) => void,
   ) => void
   'playback:buffer': (input: z.infer<typeof bufferReportSchema>) => void
+  'transfer:route': (input: TransferRoute) => void
   'transfer:lease': (
     input: TransferLease,
     ack: (result: FeatureAck<LeaseGrant>) => void,

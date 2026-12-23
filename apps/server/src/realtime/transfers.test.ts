@@ -125,7 +125,8 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     s.join(roomId)
   })
   const provideIce = vi.fn(iceProvider({}))
-  registerTransfers(server, async () => room, provideIce)
+  const completed = vi.fn()
+  registerTransfers(server, async () => room, provideIce, undefined, completed)
   const sockets: Socket[] = []
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
   try {
@@ -214,6 +215,42 @@ it('authorizes both members, targets one leased socket and rejects stale, oversi
     }
     expect((await request(2, 'signal', offer)).ok).toBe(false)
     delete room.grants
+    // A report is optional, never forwarded, and only valid on the receiver's
+    // socket after an authorized acceptance. A subsequent ACK drains events.
+    const report = {
+      roomId,
+      session: sessions[1],
+      transferId: randomUUID(),
+      route: 'relayed',
+    }
+    sockets[1].emit('transfer:route', report)
+    const accept = {
+      ...signal,
+      session: sessions[1],
+      to: users[0],
+      target: sessions[0],
+      body: {
+        type: 'accept',
+        transferId: report.transferId,
+        token: randomUUID(),
+      },
+    }
+    expect((await request(1, 'signal', accept)).ok).toBe(true)
+    expect(completed).not.toHaveBeenCalled()
+    for (const patch of [
+      { route: 'invalid' },
+      { session: randomUUID() },
+      { roomId: randomUUID() },
+      { extra: 'bad' },
+      { transferId: randomUUID() },
+    ])
+      sockets[1].emit('transfer:route', { ...report, ...patch })
+    sockets[1].emit('transfer:route', report)
+    sockets[1].emit('transfer:route', { ...report, route: 'direct' })
+    expect((await request(1, 'signal', { ...accept, sequence: 2 })).ok).toBe(
+      true,
+    )
+    expect(completed.mock.calls).toEqual([['relayed']])
     const ice = () => request(0, 'ice', { roomId, session: sessions[0] })
     // The denied solo request above also counts against the rate limit.
     for (let i = 0; i < 11; i++) expect((await ice()).ok).toBe(true)

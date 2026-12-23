@@ -811,6 +811,7 @@ export class TransferManager {
       t.bytes = t.m.file.size
       if (!t.sending) {
         this.copies.unshift(t.m)
+        this.signaling.reportCompletion(t.m.id, t.route)
         this.notify(t, 'finished')
       }
     }
