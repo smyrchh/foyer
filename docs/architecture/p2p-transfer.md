@@ -47,6 +47,12 @@ The first message can reach a negotiated channel before the application handles 
 
 The sender normally resumes when the browser reports a low send buffer. Once a second the manager also checks uploads blocked by a full buffer and wakes the scheduler if capacity has returned. Neither signal advances the verified count. That requires an acknowledgement from the receiver after verification and storage.
 
+## What the drawer knows
+
+Before consent, the time estimate uses a completed download from the same sender in this room session, at most an hour old. It requires three measured intervals of new committed bytes. Restored blocks, hashing and final verification are excluded. The estimate can change with network and disk conditions. A new session starts without a speed sample. The storage check includes space reserved for other active downloads.
+
+While a channel is open, the browser samples the selected ICE pair every five seconds and after negotiation. An endpoint using a relay means TURN carries the traffic. Missing stats leave the route unknown. After 20 seconds without a new committed block the drawer distinguishes local disk work, incoming frames and silence. The sender cannot tell whether a missing acknowledgement is caused by a remote write or a network delay. Retry starts another attempt using retained checkpoints. A paused task or a checkpoint scan does not raise this warning.
+
 ## Normal and interrupted delivery
 
 ```mermaid

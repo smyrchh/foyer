@@ -192,6 +192,25 @@ export class TransferManager {
       'Offline participant'
     )
   }
+  // Only use completed downloads from this sender in this room session.
+  // A checkpoint from an earlier attempt is excluded by Task.progress.
+  estimatedSeconds(t: Task) {
+    const previous = this.tasks.find(
+      (other) =>
+        other.m.peer === t.m.peer &&
+        other.completedSpeed > 0 &&
+        other.m.received &&
+        Date.now() - other.m.received < 60 * 60 * 1000,
+    )
+    if (previous) return Math.ceil(t.m.file.size / previous.completedSpeed)
+  }
+  retryStalled(t: Task) {
+    if (t.warning !== 'stalled') return
+    t.stop()
+    t.move('reconnecting')
+    this.prune(t.m.peer)
+    this.resume(t)
+  }
   private get live() {
     return this.tasks.filter((t) => !terminal(t.status))
   }
@@ -399,12 +418,19 @@ export class TransferManager {
         t.sending &&
         t.status !== 'connecting' &&
         (t.status === 'verifying' || t.waitingForCheckpoint)
-      const timeout = scanning
-        ? Math.max(60000, (t.m.file.size / 1048576) * 250)
-        : 45000
+      const timeout = t.flow?.diskBusy
+        ? 120000
+        : scanning
+          ? Math.max(60000, (t.m.file.size / 1048576) * 250)
+          : 45000
       if (t.active && now - t.activity > timeout) {
-        if (!t.sending && t.status === 'verifying')
-          this.fail(t, 'Disk verification stalled. Check storage and retry.')
+        if (t.flow?.diskBusy || (!t.sending && t.status === 'verifying'))
+          this.fail(
+            t,
+            t.sending
+              ? 'Reading the original stalled. Check the file and retry.'
+              : 'Saving or checking the copy stalled. Check browser storage and retry.',
+          )
         else this.lost(t.m.peer)
       }
       if (t.status === 'transferring') {
@@ -890,7 +916,8 @@ export class TransferManager {
           data: (data) => this.packet(id, data),
           low: this.scheduler.wake,
           route: (route) => {
-            for (const item of this.forPeer(id)) item.route = route
+            for (const item of this.forPeer(id))
+              if (item.flow) item.route = route
             this.changed()
           },
           lost: () => this.lost(id),

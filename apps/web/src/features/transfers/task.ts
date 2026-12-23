@@ -8,6 +8,21 @@ export class Task {
   bytes = 0
   checked = 0
   activity = Date.now()
+  private lastCommit = this.activity
+  private measuredSpeed = 0
+  get warning() {
+    if (this.status !== 'transferring' || this.waitingForCheckpoint) return
+    const now = Date.now()
+    if (now - this.lastCommit < 20000) return
+    if (this.flow?.diskBusy) return 'disk'
+    // A large block can take time on a slow link. Frames are activity,
+    // but only a verified checkpoint is progress.
+    if (!this.sending && now - this.activity < 10000) return 'receiving'
+    return 'stalled'
+  }
+  get completedSpeed() {
+    return this.status === 'completed' ? this.measuredSpeed : 0
+  }
   retries = 0
   due = 0
   generation = 0
@@ -37,6 +52,11 @@ export class Task {
   }
   move(next: Status, error = '') {
     if (!canMove(this.status, next)) return false
+    if (next === 'transferring') this.measuredSpeed = 0
+    if (next === 'verifying' && !this.sending && this.rate.measured)
+      this.measuredSpeed = this.rate.sustainable
+    if (next !== 'completed' && next !== 'transferring' && next !== 'verifying')
+      this.route = 'unknown'
     this.status = next
     this.error = error
     this.activity = Date.now()
@@ -47,6 +67,8 @@ export class Task {
   }
   progress(bytes: number) {
     this.activity = Date.now()
+    if (this.waitingForCheckpoint || bytes > this.bytes)
+      this.lastCommit = this.activity
     if (this.waitingForCheckpoint) this.rate.reset(bytes)
     this.waitingForCheckpoint = false
     if (bytes > this.bytes) this.retries = 0
