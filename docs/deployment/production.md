@@ -18,7 +18,8 @@ PostgreSQL.
   - `VITE_SUPABASE_URL`: hosted project URL.
   - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase publishable/anon key. This value
     is public in the browser bundle.
-  - `VITE_SOCKET_URL`: public HTTPS URL for the Render service (without a path).
+  - `VITE_SOCKET_URL`: currently `https://afterhours-api-ws9s.onrender.com`;
+    use the Render HTTPS origin without a path.
 - Never add `SUPABASE_SECRET_KEY`, TURN credentials or other server secrets to
   Pages variables with a `VITE_` prefix.
 
@@ -28,6 +29,12 @@ same exact origin in Render's `WEB_ORIGIN`. DNS for a custom domain must point
 to the Pages project using the targets Cloudflare shows in its Custom Domains
 setup. Keep the Pages hostname during the transition until the custom domain
 and API CORS settings are verified.
+
+The deployed API hostname still uses the old `afterhours-api-ws9s` Render
+service name. Its live polling handshake currently returns
+`Access-Control-Allow-Origin: https://foyer-bt0.pages.dev`, and `/health`
+returns 200. If you rename the Render service, update `VITE_SOCKET_URL` in
+Pages and rebuild; verify the new API before removing the old service.
 
 ## Render
 
